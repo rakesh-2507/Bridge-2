@@ -51,7 +51,7 @@ This file records decisions confirmed during requirements and design discussions
 
 | D-044 | Quarantine evidence retention | Retain INFECTED quarantined file bytes in isolated private storage for 30 days from the malware detection timestamp, then permanently delete the bytes. Preserve scan metadata and audit history. PENDING_SCAN remains quarantined until scanning completes; SCAN_FAILED remains quarantined and is retried operationally until resolved. | Confirmed |
 
-| D-045 | Malware scanner | Use ClamAV as the initial self-hosted malware scanning engine for Release 1. Run it within the application's controlled environment against quarantined local files; keep scanner integration behind an adapter so the engine can be replaced later. Fail closed as defined by D-040. | Confirmed |
+| D-045 | Malware scanner provider | No scanner product/provider is selected for Release 1. Keep the mandatory scan/quarantine lifecycle in D-040, but defer provider selection until implementation planning. Do not add or install ClamAV unless separately approved. Any selected scanner must integrate through a replaceable adapter and preserve fail-closed behavior. | Confirmed |
 
 ## Open design items
 
@@ -60,6 +60,6 @@ This file records decisions confirmed during requirements and design discussions
 - Define notification event catalogue, delivery/idempotency keys and retention policy for in-app notifications.
 - Select the deployment's local storage directory, disk capacity/backup strategy and permissions before production.
 - Define per-file upload validation, retry/idempotency and batch response contract.
-- Finalize ClamAV deployment details: service placement, signature update cadence, resource limits, health monitoring, scan timeout/retry policy and operational alerts.
+- Select a malware-scanning provider only when implementation planning evaluates operational effort, deployment complexity, update burden, performance and cost. ClamAV is not selected or required.
 
 - Complete the data dictionary and API contracts.
