@@ -522,9 +522,9 @@ Do not return internal storage keys, password hashes, token secrets, stack trace
 
 ## Malware scanning integration — D-040, D-044 and D-045
 
-- Release 1 uses ClamAV as the initial self-hosted scanning engine. It is an internal implementation detail, not a public client-selectable scanner.
+- No scanner product/provider is selected for Release 1 (D-045). ClamAV is not included or required unless separately approved.
 - Upload endpoints store bytes in private quarantine and return the per-version scan state (normally `PENDING_SCAN`). A quarantined version is not downloadable or previewable.
-- The internal scanner worker/adapter submits the quarantined object to ClamAV. The browser, project member, Coordinator and Admin cannot call a public endpoint to mark a file CLEAN or provide a scan result.
+- The selected scanner will be invoked only through an internal scanner worker/adapter. The browser, project member, Coordinator and Admin cannot call a public endpoint to mark a file CLEAN or provide a scan result.
 - The trusted internal result handler must validate the version and scan attempt, persist `scan_status`, `scanned_at`, `scanner_name`, `scanner_version` and `scan_result_code`, and atomically promote a newly CLEAN version when appropriate.
 - `CLEAN` is the only downloadable state. `INFECTED` is rejected and retained in isolated quarantine for 30 days from detection (D-044), after which internal cleanup deletes bytes but retains metadata/audit. `SCAN_FAILED` remains quarantined and is retried; scanner outage or timeout fails closed.
-- Keep scanner integration behind an adapter so ClamAV can be replaced without changing the public API contract. ClamAV does not guarantee detection of every malicious file; all other upload security controls remain required.
+- Keep scanner integration behind a replaceable adapter so provider selection or replacement does not change the public API contract. If no scanner is configured or available, files remain quarantined; all other upload security controls remain required.
