@@ -96,3 +96,10 @@ Do not begin feature implementation until the core database design, data diction
 ## File storage adapter
 
 Release 1 stores uploaded file bytes on the application server's local filesystem, outside PostgreSQL. Files are not stored on the user's browser/computer. The storage directory must be private and must not be served as a public static directory. The application accesses files only through an internal storage service using opaque generated keys; APIs never return filesystem paths. Quarantine and clean objects remain access-controlled, and only CLEAN versions may be streamed through authorized download endpoints. Keep the storage interface provider-neutral so a future move to S3-compatible or another object store changes the adapter/configuration rather than document workflows or API contracts. Deployment must define a persistent volume/path, restrictive OS permissions, capacity monitoring and backups before production.
+
+
+## Malware scanning service
+
+Release 1 uses ClamAV as the initial self-hosted malware scanning engine (D-045). The upload workflow writes each incoming file/version to private local quarantine and creates its database metadata in `PENDING_SCAN`. An internal scanner adapter/worker submits the quarantined content to the locally controlled ClamAV service and reports a constrained result to the application. The application, not the scanner or browser, owns the authoritative state transition and validates the document-version identity before recording the result.
+
+Only `CLEAN` versions can be streamed through authorized download endpoints. `INFECTED` content remains isolated for the approved 30-day evidence period (D-044); `SCAN_FAILED` and unavailable scanner outcomes remain quarantined and are retried. The previous clean current version remains current while a replacement version is scanning. ClamAV is an implementation choice behind an adapter, not a public API dependency; a future scanner can replace it without changing document APIs. ClamAV does not guarantee detection of every malicious file, so extension/content validation, access controls, quarantine and non-execution safeguards remain mandatory.
