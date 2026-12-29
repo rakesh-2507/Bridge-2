@@ -178,3 +178,12 @@ Release 1 stores file bytes on the application server's private local filesystem
 ## Soft-deleted document retention — confirmed (D-043)
 
 Soft-deleted document version bytes remain on the application's private local filesystem for 90 days from the document's `deleted_at` timestamp. An idempotent internal cleanup process then permanently deletes eligible bytes after checking that no live version references the storage object. Document/version metadata, original uploader and version-uploader attribution, and audit history remain in PostgreSQL. The 90-day grace period does not approve a restore endpoint; restore workflow/permissions remain separately open. Infected/quarantined upload evidence has a separate retention policy.
+
+
+## Quarantine evidence retention — confirmed (D-044)
+
+- Retain bytes for versions reported INFECTED in isolated private quarantine for 30 days from the scanner's detection timestamp (scanned_at).
+- After 30 days, an internal idempotent cleanup process permanently deletes infected bytes while preserving scan metadata and audit history.
+- PENDING_SCAN remains quarantined until scanning completes.
+- SCAN_FAILED remains quarantined and is retried operationally; it is not deleted under the infected-file retention rule unless a later scan reports INFECTED.
+- This 30-day policy is separate from D-043's 90-day soft-deleted-document retention.
