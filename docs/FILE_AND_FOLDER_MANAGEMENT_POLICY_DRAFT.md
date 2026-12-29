@@ -1,6 +1,6 @@
 # Bridge 2.0 — File and Folder Management Policy
 
-Status: Proposed policy for review. Existing confirmed requirements remain authoritative. This document does not silently approve administrative overrides.
+Status: Approved for the initial release, subject to the explicitly deferred items in Section 9. The user approved the conservative defaults below.
 
 ## 1. Confirmed rules carried forward
 
@@ -17,7 +17,7 @@ Status: Proposed policy for review. Existing confirmed requirements remain autho
 11. Template-generated folders cannot be deleted by members.
 12. Soft deletion and audit history are required.
 
-## 2. Proposed folder operations
+## 2. Approved folder operations
 
 | Operation | Project Member / Key Person | Coordinator | Admin |
 |---|---|---|---|
@@ -30,11 +30,11 @@ Status: Proposed policy for review. Existing confirmed requirements remain autho
 | Delete template-generated folder | No | No | No normal deletion; template version is immutable |
 | Restore deleted folder | No default permission | No default permission | Proposed controlled restore with audit |
 
-**Proposed safe default:** member-created folders may be soft-deleted by their creator only when they contain no active documents and no child folders. If a folder has content, the creator must first move eligible content through an approved process or request exceptional handling.
+**Approved:** a member-created folder may be soft-deleted by its creator only when it contains no active documents and no child folders. Non-empty folders are blocked from deletion; no cascading delete.
 
 A member-created folder containing another member's content cannot be deleted by its creator merely because they created the folder.
 
-## 3. Proposed document operations
+## 3. Approved document operations
 
 | Operation | Original uploader | Other assigned member | Coordinator | Admin |
 |---|---|---|---|---|
@@ -48,7 +48,7 @@ A member-created folder containing another member's content cannot be deleted by
 
 Document ownership is the original uploader, not the most recent version uploader. New versions do not transfer ownership. Each version preserves its own uploader.
 
-**Proposed safe default:** document deletion is a soft-delete operation available to the original uploader only, while the document is in an active writable project/folder and no retention or workflow rule blocks deletion. It does not erase version bytes immediately. A restore window/retention period must be configured before implementation.
+**Approved:** document soft-delete is available only to the original uploader, subject to active writable project/folder checks and retention/workflow rules. It never immediately erases version bytes.
 
 A new version uploaded by another member does not give that member permission to delete the document.
 
@@ -81,14 +81,14 @@ The retention period and legal/organizational retention requirements remain unre
 
 ## 6. Exceptional administrative operations
 
-Recommended default for initial release:
+Approved initial-release rules:
 - Coordinator has project-management authority but cannot silently rename, move, restore or delete content created by another member.
 - Admin may perform exceptional repair actions only through explicit endpoints with mandatory reason, before/after audit record and clear confirmation.
 - Admin actions never change original uploader/version uploader.
 - Admin does not become Key Person or document owner through an override.
 - Template-generated structure is not edited in-place after publication; corrections require a new template version or separately audited project-level repair that does not rewrite template history.
 
-These Admin powers are **proposed**, not confirmed.
+Admin exceptional repair authority is approved only for controlled, audited repair operations. It does not grant silent or unrestricted content access.
 
 ## 7. Endpoint contract implications
 
@@ -121,12 +121,9 @@ All write endpoints recheck active user, project membership/Coordinator scope, d
 13. Coordinator cannot use management authority to bypass ownership rules.
 14. Deactivation/removal of an uploader does not erase their content or ownership history.
 
-## 9. Decisions still requiring explicit approval
+## 9. Deferred decisions (not included unless separately approved)
 
-- Whether Admin receives exceptional rename/move/restore/delete powers.
-- Whether Coordinator receives any content override powers (recommended: no in initial release).
-- Whether creators may rename their own member-created folders/documents (recommended: yes, within writable scope).
-- Whether original uploaders may soft-delete their own documents (recommended: yes, subject to retention and folder checks).
 - Exact retention period before physical storage cleanup.
-- Whether folder move is included in the first release (recommended: defer unless essential).
-- Whether restore is included in the first release (recommended: Admin-only controlled restore, or defer).
+- Whether folder/document move is added after the initial release; it is deferred from the initial release.
+- Restore workflow details and whether Admin-only controlled restore is included in the initial release. Until specified, restore is not exposed as a normal user operation.
+- Exact repair actions available to Admin, with each action implemented as an explicit audited endpoint.
