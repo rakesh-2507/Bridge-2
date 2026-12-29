@@ -42,8 +42,16 @@ Excluded by default: executable files, scripts, macro-enabled Office formats (in
 - A retry revalidates the replacement payload and cannot duplicate successful sibling items.
 - Keep the allowlist and size limits configurable in server-side settings; the frontend is informational only.
 
-## 4. Remaining operational decisions
+## 4. Soft-deleted document storage retention (D-043)
+
+- When an eligible document is soft-deleted, retain its stored file bytes for 90 days from the document's `deleted_at` timestamp.
+- After the 90-day period, a scheduled cleanup process permanently deletes the document's stored version bytes, but only after confirming no active document/version references the storage object.
+- Keep document/version metadata, uploader attribution and audit history in PostgreSQL after byte deletion. Do not expose storage keys or local paths.
+- This rule applies to soft-deleted documents; infected/quarantined upload evidence has a separate retention policy and is not implicitly covered by the 90-day rule.
+- The cleanup process must be idempotent, log successful/failed cleanup outcomes and safely retry transient filesystem errors.
+
+## 5. Remaining operational decisions
 
 - Select and deploy the malware scanner/provider and define operational retry/alerting configuration; mandatory fail-closed behavior is confirmed.
-- Define quarantine evidence retention and physical deletion rules consistently with the overall document-retention policy.
+- Define separate quarantine-evidence retention and physical deletion rules for INFECTED/failed-scan uploads; D-043 covers soft-deleted documents only.
 - Additional archive formats (such as .7z) are not allowed in Release 1; any future addition requires explicit security review and a new decision.
