@@ -114,7 +114,7 @@ File-type allowlist is configurable and must be validated against extension, det
 | notifications | id UUID PK; recipient_user_id UUID FK users; project_id UUID NULL FK projects; event_type VARCHAR(80); deduplication_key VARCHAR(180) UNIQUE; title VARCHAR(180); message TEXT; reference_type VARCHAR(50) NULL; reference_id UUID NULL; is_read BOOLEAN DEFAULT FALSE; read_at TIMESTAMPTZ NULL; created_at TIMESTAMPTZ | UNIQUE(deduplication_key); index(recipient_user_id,is_read,created_at DESC); index(project_id,created_at DESC). |
 | (No notification preference table in Release 1) | In-app workflow notifications are mandatory; no per-event opt-out or email preference API is included in the initial release. | Avoid storing unused preference flags; add a preferences table only when configurable delivery channels are implemented. |
 
-Each website user has a notification panel. The server creates a unique deduplication_key for each logical event/target/recipient so retries do not create duplicate rows. It shows only notifications addressed to the signed-in user, supports unread count and read state, and can link to a related project/folder/request after normal authorization checks. In-app notification storage and panel are required. Release 1 is in-app only; email delivery, email preference fields and email delivery jobs are out of scope.
+Each website user has a notification panel. The server creates a unique deduplication_key for each logical event/target/recipient so retries do not create duplicate rows. It shows only notifications addressed to the signed-in user, supports unread count and read state, and can link to a related project/folder/request after normal authorization checks. In-app notification storage and panel are required. Release 1 is in-app only; email delivery, email preference fields and email delivery jobs are out of scope. Retain notification rows for one year from `created_at`, then delete them through an idempotent scheduled cleanup job (D-047). This cleanup must not affect audit logs or project/business history.
 
 ## 10. Project lifecycle, reopening, membership requests and audit
 
@@ -167,7 +167,7 @@ Validate index choices against actual query plans once representative data exist
 These are not blockers to drafting the schema, but must be settled before migration generation:
 - Exact Coordinator/Admin exceptional content-operation permissions. Current proposed model: Coordinator views/downloads but does not silently modify/delete member content; Admin exceptional move/rename/restore/delete requires reason and audit.
 - Select the deployment's local storage directory, disk capacity/backup strategy and permissions before production.
-- Define notification event catalogue, retention policy and operational cleanup policy; in-app-only Release 1 scope is confirmed.
+- Define notification cleanup cadence, batch size and operational monitoring for the confirmed one-year retention policy (D-047); in-app-only Release 1 scope is confirmed.
 - Select a scanner provider during implementation planning and define its deployment/operational configuration; no scanner vendor is currently selected (D-045).
 
 - Final idempotency retention period and upload response shape.
