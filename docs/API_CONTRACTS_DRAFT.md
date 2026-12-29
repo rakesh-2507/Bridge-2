@@ -321,7 +321,10 @@ The backend allowlist is PDF, DOC, DOCX, TXT, XLS, XLSX, CSV, PPT, PPTX, JPG, JP
 - A member may rename only a member-created folder they created, while the project and folder are writable. Template-generated folders cannot be renamed through member endpoints.
 - A member may soft-delete only a member-created folder they created, and only when it has no active child folders and no active documents. Deletion never cascades.
 - The original document uploader may soft-delete that document while the project/folder is writable and no retention/workflow restriction blocks it. A later version uploader does not gain document ownership.
-- Soft deletion preserves all document versions, uploader identity and audit history; physical object cleanup is a separate retention process.
+- Soft deletion immediately hides the document from ordinary listings/downloads and records `deleted_at`, `deleted_by` and the deletion reason.
+- Retain the document's stored version bytes for 90 days from `deleted_at`; after that, an internal scheduled cleanup permanently deletes eligible bytes after confirming no live version references the storage object.
+- Keep document/version metadata, original uploader and per-version uploader attribution, and audit history after byte deletion. Record physical cleanup completion per version; never expose local filesystem paths or storage keys.
+- The 90-day grace period does not itself expose a restore endpoint; restore remains deferred pending a separate permission/workflow decision.
 - Coordinator project-management authority does not override content ownership.
 - Admin exceptional repair is not a general bypass. Any approved repair action must use an explicit Admin endpoint, require a reason and write immutable before/after audit data.
 - Folder/document move is excluded from the initial release.
@@ -374,7 +377,7 @@ Project ON_HOLD is read-only for members; Coordinator/Admin retain management ac
 - Upload retry endpoint semantics for failed items after a partial-success batch.
 - Define notification event catalogue, deduplication-key format and retention/cleanup policy; email is excluded from Release 1.
 - Whether Coordinator can read project audit logs or only Admin.
-- Restore workflow and retention period; folder soft-delete eligibility is confirmed.
+- Restore workflow and permissions; the 90-day soft-delete byte-retention period is confirmed (D-043).
 - Whether to return 404 or 403 for inaccessible resources (recommend 404 to avoid resource enumeration).
 
 ## 15. Next review
