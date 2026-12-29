@@ -40,6 +40,7 @@ This file records decisions confirmed during requirements and design discussions
 
 | D-037 | File/folder management | Creator may rename their own member-created folder/document within writable scope; original uploader may soft-delete own document; creator may soft-delete only an empty member-created folder; no cascading deletion; Coordinator has no content-ownership override; Admin exceptional repair must be explicit, reasoned and audited; folder/document moves are deferred. See FILE_AND_FOLDER_MANAGEMENT_POLICY_DRAFT.md. | Confirmed |
 | D-038 | Notifications | Release 1 delivers in-app notifications only through each user's recipient-scoped notification panel; email delivery is out of scope for Release 1. | Confirmed |
+| D-039 | Delay requests | At most one PENDING delay request per folder. After rejection, the Key Person may submit a new request while the folder remains overdue. Every submission is a new immutable history row; prior requests and decisions are retained. Approval records revised dates and re-evaluates access. A later overdue occurrence may create another request. | Confirmed |
 
 ## Open design items
 
@@ -47,5 +48,5 @@ This file records decisions confirmed during requirements and design discussions
 - Define exact Admin exceptional repair endpoint scope and restore workflow.
 - Define notification event catalogue, delivery/idempotency keys and retention policy for in-app notifications.
 - Finalize file storage provider.
-- Define per-file upload validation, retry/idempotency and batch response contract.\n- Finalize delay-request resubmission/versioning rules.
+- Define per-file upload validation, retry/idempotency and batch response contract.\n
 - Complete the data dictionary and API contracts.
