@@ -28,7 +28,7 @@ Status: Approved for the initial release, subject to the explicitly deferred ite
 | Delete own member-created folder | Only if empty of documents and child folders | No default override | Exceptional repair proposed |
 | Delete another member's folder | No | No default override | Exceptional repair proposed |
 | Delete template-generated folder | No | No | No normal deletion; template version is immutable |
-| Restore deleted folder | No default permission | No default permission | Proposed controlled restore with audit |
+| Restore deleted folder | Not included in Release 1 | Not included | Not included |
 
 **Approved:** a member-created folder may be soft-deleted by its creator only when it contains no active documents and no child folders. Non-empty folders are blocked from deletion; no cascading delete.
 
@@ -42,7 +42,7 @@ A member-created folder containing another member's content cannot be deleted by
 | View/download version history | If folder access | If folder access | If assigned project | Organization administration |
 | Upload a new version | If upload access | If upload access | No implicit member upload bypass | No implicit member upload bypass |
 | Soft-delete document | Own document only, subject to checks | No | No default override | Exceptional override proposed |
-| Restore document | No default permission | No | No default permission | Proposed controlled restore |
+| Restore document | No | No | Admin only, within 90-day retention, valid parent/project, reason and audit (D-046) |
 | Rename document display name | Own document only, subject to checks | No | No default override | Exceptional override proposed |
 | Move document to another folder | No default permission | No | No default override | Exceptional move proposed |
 
@@ -73,12 +73,12 @@ Confirmed soft-delete behavior:
 - Deleted items disappear from ordinary folder listings and downloads.
 - Audit and uploader/version history remain.
 - A parent folder cannot be soft-deleted while it contains active descendants or active documents.
-- Proposed restore behavior (not approved for Release 1): restore would require the parent to exist, a valid target path, no name conflict and a restorable project/folder state.
+- Document restore is approved for Admin only (D-046): it must occur within 90 days of document deletion, the parent folder and project must still exist and be in a restorable state, and required stored version bytes must still be available. Require a mandatory reason and immutable before/after audit record. Reject expired documents and documents whose bytes have already been permanently purged. Restore does not grant access to users who otherwise lack current authorization.
 - Restore does not reactivate old membership, assignments or permissions.
 - Soft-deleted document file bytes are retained for **90 days from `deleted_at`**. After that period, an automated cleanup process permanently deletes eligible stored bytes.
 - Cleanup must verify that no active/live document version references the storage object before deleting it; cleanup is idempotent and records its outcome for operational audit.
 - Document records, version metadata, original uploader/version uploader attribution and audit history remain in PostgreSQL after physical byte deletion.
-- The 90-day period is the storage grace period; it does not itself approve or expose a restore endpoint. Restore workflow and permissions remain separately deferred.
+- The 90-day period is the storage grace period and restore eligibility window. Admin-only document restoration within that window is approved by D-046. Folder restoration remains excluded from Release 1.
 
 ## 6. Exceptional administrative operations
 
@@ -96,10 +96,10 @@ Admin exceptional repair authority is approved only for controlled, audited repa
 If accepted, use explicit endpoints rather than a generic unrestricted PATCH:
 - `PATCH /folders/{folder_id}/name` — creator-only for eligible member-created folders.
 - `POST /folders/{folder_id}/delete` — soft-delete with eligibility validation.
-- `POST /folders/{folder_id}/restore` — restricted restore operation.
+- Folder restore is not exposed in Release 1.
 - `PATCH /documents/{document_id}/name` — original-uploader-only by default.
 - `POST /documents/{document_id}/delete` — original-uploader soft delete.
-- `POST /documents/{document_id}/restore` — controlled restore.
+- `POST /admin/documents/{document_id}/restore` — Admin-only document restore; requires a reason and enforces D-046.
 - `POST /documents/{document_id}/move` — only if move permission is approved.
 - Admin exceptional operations should be explicit and require a reason, e.g. `/admin/.../repair`, not an invisible bypass in ordinary member endpoints.
 
@@ -115,7 +115,7 @@ All write endpoints recheck active user, project membership/Coordinator scope, d
 6. A template-generated folder cannot be deleted by a member or Coordinator.
 7. Soft deletion does not remove document versions or uploader history.
 8. A deleted document cannot be downloaded through its normal endpoint.
-9. Restore rejects missing parent, invalid lifecycle state and name conflict.
+9. Admin document restore rejects expired retention, missing parent, invalid project/folder lifecycle state, unavailable file bytes and invalid ownership/consistency state.
 10. Move cannot cross project boundaries or create hierarchy cycles.
 11. Moving content preserves original uploader and all version uploaders.
 12. Admin exceptional action requires reason and produces immutable audit history.
@@ -124,7 +124,6 @@ All write endpoints recheck active user, project membership/Coordinator scope, d
 
 ## 9. Deferred decisions (not included unless separately approved)
 
-- Restore workflow details and whether controlled restore is included in the initial release.
 - Whether folder/document move is added after the initial release; it is deferred from the initial release.
-- Restore workflow details and whether Admin-only controlled restore is included in the initial release. Until specified, restore is not exposed as a normal user operation.
+- Folder restore is excluded from Release 1. Admin-only document restore follows D-046; no member or Coordinator restore endpoint exists.
 - Exact repair actions available to Admin, with each action implemented as an explicit audited endpoint.
