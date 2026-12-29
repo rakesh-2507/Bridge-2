@@ -67,7 +67,14 @@ Round the result to the nearest whole percentage.
 - Uploading a revision to an existing document creates a new immutable version; it does not overwrite prior file bytes.
 - The original document uploader remains the document owner/uploader of record.
 - Every version separately records the member who uploaded that version.
-- File count/size limits, retry/idempotency keys and exact response contract remain to be finalized.
+Initial configurable upload limits:
+- Maximum 20 files per batch.
+- Maximum 100 MB per individual file.
+- Maximum 500 MB combined size per batch.
+- The backend is authoritative for all three limits; the frontend may display the same values for guidance.
+- Validate each file independently. A file exceeding its individual limit fails independently; a batch exceeding the total batch limit is rejected before any file is accepted.
+- Keep limits configurable so deployment settings can change them without a schema redesign.
+- Retry/idempotency keys and the exact response contract remain to be finalized.
 
 ## Required next reviews
 
