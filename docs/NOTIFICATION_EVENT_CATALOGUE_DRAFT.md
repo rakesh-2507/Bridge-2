@@ -97,6 +97,13 @@ Do not return deduplication_key to the client.
 ## 6. Items requiring later operational definition
 
 - Exact cleanup batch size, schedule cadence and operational monitoring for the confirmed one-year notification retention policy (D-047).
-- Whether a user can see a notification after their project membership is revoked (recommended: retain in the user's own history, but destination remains inaccessible).
 - Exact title/message copy and localization strategy.
 - Whether optional browser push notifications are ever added; not included in Release 1.
+
+## 7. Membership removal and notification history
+
+- Do not delete or hide existing notification rows when a user's project membership is removed, a user leaves a project, or a membership is otherwise revoked.
+- Notifications remain visible only to their original recipient in that recipient's own notification history, subject to the one-year retention rule (D-047).
+- A notification is only a navigation hint. Opening a project, folder, document or request referenced by an old notification must re-evaluate current authentication, membership, assignment, lifecycle and resource permissions.
+- If access has been revoked, the destination returns the normal inaccessible-resource response; the notification must never recreate membership, assignments, roles or access.
+- New notifications after removal are generated only when the event catalogue explicitly identifies the user as an eligible recipient (for example, a decision on their own pending request). Do not send general project-member notifications to former members.
