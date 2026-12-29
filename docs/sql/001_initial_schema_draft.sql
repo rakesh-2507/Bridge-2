@@ -516,7 +516,7 @@ ALTER TABLE project_documents
     REFERENCES document_versions(id,document_id)
     DEFERRABLE INITIALLY DEFERRED;
 
-CREATE TABLE project_folder_comments (
+CREATE INDEX ix_document_versions_scan_queue\n    ON document_versions(scan_status,created_at) WHERE scan_status IN ('PENDING_SCAN','SCAN_FAILED');\n\nCREATE TABLE project_folder_comments (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     project_id UUID NOT NULL,
     project_folder_id UUID NOT NULL,
