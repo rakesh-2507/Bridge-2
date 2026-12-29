@@ -31,10 +31,11 @@ This file records decisions confirmed during requirements and design discussions
 | D-025 | Completion | Coordinator reviews and confirms; no automatic completion | Confirmed |
 | D-026 | Reopening | Coordinator can selectively reopen folders with reason and revised dates | Confirmed |
 | D-027 | Storage | File bytes external to PostgreSQL; metadata in database | Confirmed |
-| D-028 | File versions | Updating a document creates a new version | Proposed |
+| D-028 | File versions | Updating a document creates a new immutable version | Confirmed |
 | D-029 | Deletion | Soft deletion and preservation of ownership history | Confirmed |
 | D-030 | Multi-file upload | Any authorized member may upload multiple files in one batch to a folder where they have upload access | Confirmed |
 | D-031 | Document collaboration | Any authorized member with upload access may upload a new version of an existing document; original document uploader and each version uploader are preserved separately | Confirmed |
+| D-032 | Batch upload failures | Partial success: valid files are accepted; invalid files receive individual failure results and can be retried without re-uploading successful files | Confirmed |
 
 ## Open design items
 
@@ -42,5 +43,5 @@ This file records decisions confirmed during requirements and design discussions
 - Finalize Coordinator/Admin content override permissions.
 - Finalize notification delivery channels.
 - Finalize file storage provider and upload limits.
-- Define batch upload validation and partial-failure behavior.
+- Define per-file upload validation, retry/idempotency and batch response contract.
 - Complete the data dictionary and API contracts.
