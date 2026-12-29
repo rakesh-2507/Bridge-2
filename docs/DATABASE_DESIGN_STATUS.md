@@ -106,3 +106,8 @@ Created [FILE_AND_FOLDER_MANAGEMENT_POLICY_DRAFT.md](FILE_AND_FOLDER_MANAGEMENT_
 ## Notification delivery scope — confirmed
 
 Release 1 uses in-app notifications only. Each user sees only their own persisted notifications, with unread count and read/unread state. Notification creation is idempotent per event/target/recipient, and clicking a notification rechecks authorization at the destination. Email delivery, email preferences and email delivery jobs are out of scope for Release 1. No notification preference table is required initially. See D-038 in DECISION_LOG.md.
+
+
+## In-app notification design
+
+Release 1 notification delivery is confirmed as in-app only (D-038). The API and SQL drafts now exclude notification preference endpoints/table and email delivery. A draft event catalogue is available at [NOTIFICATION_EVENT_CATALOGUE_DRAFT.md](NOTIFICATION_EVENT_CATALOGUE_DRAFT.md), covering recipient mapping, idempotency/deduplication, read APIs and event delivery reliability. Notification retention and cleanup policy remain open.
