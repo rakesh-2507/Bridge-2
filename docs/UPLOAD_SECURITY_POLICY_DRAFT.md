@@ -1,8 +1,8 @@
 # Bridge 2.0 — Upload Security Policy
 
-Status: Initial-release security policy. Malware scanning and quarantine behavior are confirmed (D-040); the extension allowlist is still proposed.
+Status: Initial-release security policy. Malware scanning/quarantine (D-040) and the file-type allowlist (D-041) are confirmed.
 
-## 1. Proposed initial file allowlist
+## 1. Approved initial file allowlist (D-041)
 
 | Category | Extensions |
 |---|---|
@@ -26,7 +26,12 @@ Excluded by default: executable files, scripts, macro-enabled Office formats (in
 - Keep the original filename only as display metadata after safe normalization.
 - Do not execute, render inline or automatically extract uploaded content on the API server.
 - Do not automatically extract ZIP archives in the initial release.
-- Malware scanning is mandatory for every uploaded file and every new document version. The file bytes and version metadata remain quarantined/unavailable until a scanner returns CLEAN.\n- Only a CLEAN version may be downloaded. The API must deny download and preview for PENDING_SCAN, INFECTED or SCAN_FAILED versions.\n- If a new version is uploaded, keep the prior CLEAN current version as the document's current downloadable version until the new version is CLEAN. Promote the new version to current atomically only after a CLEAN result. If no prior clean version exists, the document has no downloadable current version while scanning.\n- INFECTED files are rejected, retained only as isolated quarantine evidence according to the configured security/retention policy, and the uploader is notified. They must never be released to project members.\n- Scanner errors, timeouts or unavailability fail closed: retain the file in quarantine with SCAN_FAILED (or retry-pending operational state); never treat an unknown result as CLEAN. Retry scanning operationally without requiring the user to upload again. Notify the uploader if the file cannot be scanned and remains unavailable.\n- Store scan status, scan completion timestamp, scanner identifier/version and a safe result code for each immutable document version. Do not store raw scanner output or expose internal quarantine/storage keys through APIs.
+- Malware scanning is mandatory for every uploaded file and every new document version. The file bytes and version metadata remain quarantined/unavailable until a scanner returns CLEAN.
+- Only a CLEAN version may be downloaded. The API must deny download and preview for PENDING_SCAN, INFECTED or SCAN_FAILED versions.
+- If a new version is uploaded, keep the prior CLEAN current version as the document's current downloadable version until the new version is CLEAN. Promote the new version to current atomically only after a CLEAN result. If no prior clean version exists, the document has no downloadable current version while scanning.
+- INFECTED files are rejected, retained only as isolated quarantine evidence according to the configured security/retention policy, and the uploader is notified. They must never be released to project members.
+- Scanner errors, timeouts or unavailability fail closed: retain the file in quarantine with SCAN_FAILED (or retry-pending operational state); never treat an unknown result as CLEAN. Retry scanning operationally without requiring the user to upload again. Notify the uploader if the file cannot be scanned and remains unavailable.
+- Store scan status, scan completion timestamp, scanner identifier/version and a safe result code for each immutable document version. Do not store raw scanner output or expose internal quarantine/storage keys through APIs.
 - Never expose internal object-storage keys in API responses.
 
 ## 3. Upload outcome behavior
@@ -37,8 +42,8 @@ Excluded by default: executable files, scripts, macro-enabled Office formats (in
 - A retry revalidates the replacement payload and cannot duplicate successful sibling items.
 - Keep the allowlist and size limits configurable in server-side settings; the frontend is informational only.
 
-## 4. Open decisions
+## 4. Remaining operational decisions
 
-- Confirm or amend the proposed extension allowlist.
-- Decide whether malware scanning is mandatory at launch and select the scanner/quarantine workflow.
-- Decide whether additional archive formats (such as .7z) are required; do not enable them by default.
+- Select and deploy the malware scanner/provider and define operational retry/alerting configuration; mandatory fail-closed behavior is confirmed.
+- Define quarantine evidence retention and physical deletion rules consistently with the overall document-retention policy.
+- Additional archive formats (such as .7z) are not allowed in Release 1; any future addition requires explicit security review and a new decision.
