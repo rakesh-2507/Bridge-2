@@ -191,4 +191,4 @@ Soft-deleted document version bytes remain on the application's private local fi
 
 ## Malware scanner provider — deferred (D-045)
 
-No scanner product/provider is selected or required for Release 1 at this design stage; ClamAV is not included unless separately approved. The mandatory D-040 quarantine, CLEAN-only download and fail-closed rules remain unchanged. The schema and API contracts remain provider-neutral and can integrate a scanner through an internal replaceable adapter once implementation planning selects an option. Provider selection should consider maintenance effort, deployment complexity, updates, performance, reliability and cost.
+No scanner product/provider is selected or required for Release 1 at this design stage. The mandatory D-040 quarantine, CLEAN-only download and fail-closed rules remain unchanged. The schema and API contracts remain provider-neutral and can integrate a scanner through an internal replaceable adapter once implementation planning selects an option. Provider selection should consider maintenance effort, deployment complexity, updates, performance, reliability and cost.
