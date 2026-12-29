@@ -335,7 +335,7 @@ The API test suite must include at least:
 
 - Exact list of explicit Admin exceptional repair operations and restore workflow; Coordinator has no content-ownership override.
 - Exact initial file-type allowlist and content sniffing policy.
-- Whether email notification delivery is in release one (in-app is confirmed).
+- Define notification event catalogue, retention and operational cleanup policy; Release 1 is confirmed in-app only.
 - Restore workflow and retention period; confirmed folder deletion is creator-only and allowed only when empty (no active child folders or documents).
 - Cancellation allowed from DRAFT or ON_HOLD, and whether members can request cancellation.
 - Coordinator access to audit logs is recommended for assigned projects; confirm if desired.
@@ -365,3 +365,7 @@ The initial-release policy is approved and is defined in `FILE_AND_FOLDER_MANAGE
 - Folder/document move is deferred from the initial release.
 - Restore workflow and retention details remain deferred; do not expose a generic restore permission before they are specified.
 
+
+## 12. Confirmed notification channel scope
+
+Release 1 is in-app only. Notification panel/list/count/read operations are scoped to the authenticated recipient. Email delivery, email preferences and email jobs are excluded. Notification generation must be idempotent per business event, target and recipient; destination authorization is checked again when the user follows a notification.
