@@ -111,3 +111,7 @@ Release 1 uses in-app notifications only. Each user sees only their own persiste
 ## In-app notification design
 
 Release 1 notification delivery is confirmed as in-app only (D-038). The API and SQL drafts now exclude notification preference endpoints/table and email delivery. A draft event catalogue is available at [NOTIFICATION_EVENT_CATALOGUE_DRAFT.md](NOTIFICATION_EVENT_CATALOGUE_DRAFT.md), covering recipient mapping, idempotency/deduplication, read APIs and event delivery reliability. Notification retention and cleanup policy remain open.
+
+## Delay request resubmission — confirmed (D-039)
+
+A folder may have at most one PENDING delay request. A pending request blocks another submission (409). After rejection, the exact folder Key Person may submit a new request while the folder remains overdue; each submission is a separate history row and prior decisions are preserved. Approval records revised dates and schedule history transactionally, recalculates dependencies/parent/project dates and re-evaluates access. A later overdue occurrence may create another request.
