@@ -57,11 +57,12 @@ This file records decisions confirmed during requirements and design discussions
 
 ## Open design items
 
-- Finalize Phase 2 schema and constraints.
+- Finalize Phase 2 schema and constraints during implementation review.
 - Define exact Admin exceptional repair endpoint scope beyond the approved document-restore operation (D-046).
-- Define notification event catalogue, delivery/idempotency keys and retention policy for in-app notifications.
 - Select the deployment's local storage directory, disk capacity/backup strategy and permissions before production.
 - Define per-file upload validation, retry/idempotency and batch response contract.
 - Select a malware-scanning provider only when implementation planning evaluates operational effort, deployment complexity, update burden, performance and cost.
 
 - Complete the data dictionary and API contracts.
+
+| D-048 | Notifications after membership removal | Preserve existing notifications in the removed member's own notification history. Clicking a project-related notification never restores membership or access; the destination resource must enforce current authorization. D-047 one-year retention still applies. | Confirmed |
