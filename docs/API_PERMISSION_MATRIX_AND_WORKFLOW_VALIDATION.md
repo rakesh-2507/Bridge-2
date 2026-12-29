@@ -368,4 +368,4 @@ The initial-release policy is approved and is defined in `FILE_AND_FOLDER_MANAGE
 
 ## 12. Confirmed notification channel scope
 
-Release 1 is in-app only. Notification panel/list/count/read operations are scoped to the authenticated recipient. Email delivery, email preferences and email jobs are excluded. Notification generation must be idempotent per business event, target and recipient; destination authorization is checked again when the user follows a notification.
+Release 1 is in-app only. Notification panel/list/count/read operations are scoped to the authenticated recipient. Email delivery, email preferences, notification preference endpoints and email jobs are excluded. Notifications are mandatory workflow events and use a unique server-generated deduplication key per logical event/target/recipient. Destination authorization is checked again when the user follows a notification.
