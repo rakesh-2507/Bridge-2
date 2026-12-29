@@ -164,7 +164,7 @@ Validate index choices against actual query plans once representative data exist
 
 These are not blockers to drafting the schema, but must be settled before migration generation:
 - Exact Coordinator/Admin exceptional content-operation permissions. Current proposed model: Coordinator views/downloads but does not silently modify/delete member content; Admin exceptional move/rename/restore/delete requires reason and audit.
-- Exact initial allowed file extensions/MIME types.
+- Select the deployment's local storage directory, disk capacity/backup strategy and permissions before production.
 - Define notification event catalogue, retention policy and operational cleanup policy; in-app-only Release 1 scope is confirmed.
 
 - Final idempotency retention period and upload response shape.
