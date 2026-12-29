@@ -11,7 +11,7 @@ Modular monolith. Keep domain modules separated within one backend deployment an
 - ORM/migrations: to be selected during implementation planning
 - Frontend: React + TypeScript
 - API: versioned REST under /api/v1
-- File bytes: external/object storage; metadata in PostgreSQL
+- File bytes: application-server local filesystem for Release 1; metadata in PostgreSQL. File operations go through a replaceable storage service interface so a future S3-compatible or other provider can be introduced without changing document APIs or business logic.
 
 ## Repository structure
 
@@ -87,3 +87,8 @@ Each module owns its schemas, service logic, API routes and persistence concerns
 ## Implementation gate
 
 Do not begin feature implementation until the core database design, data dictionary and API contracts have been reviewed. The first implementation milestone is authentication and user/RBAC foundation, followed by templates and project setup.
+
+
+## File storage adapter
+
+Release 1 stores uploaded file bytes on the application server's local filesystem, outside PostgreSQL. Files are not stored on the user's browser/computer. The storage directory must be private and must not be served as a public static directory. The application accesses files only through an internal storage service using opaque generated keys; APIs never return filesystem paths. Quarantine and clean objects remain access-controlled, and only CLEAN versions may be streamed through authorized download endpoints. Keep the storage interface provider-neutral so a future move to S3-compatible or another object store changes the adapter/configuration rather than document workflows or API contracts. Deployment must define a persistent volume/path, restrictive OS permissions, capacity monitoring and backups before production.
