@@ -36,7 +36,7 @@ This file records decisions confirmed during requirements and design discussions
 | D-030 | Multi-file upload | Any authorized member may upload multiple files in one batch to a folder where they have upload access | Confirmed |
 | D-031 | Document collaboration | Any authorized member with upload access may upload a new version of an existing document; original document uploader and each version uploader are preserved separately | Confirmed |
 | D-032 | Batch upload failures | Partial success: valid files are accepted; invalid files receive individual failure results and can be retried without re-uploading successful files | Confirmed |
-| D-033 | Upload limits | Initial configurable limits: 20 files per batch, 100 MB per file and 500 MB total per batch; backend enforces limits | Confirmed |\n| D-034 | Project reopening | Coordinator reopens immediately by selecting folders, providing a mandatory reason and revised dates; record the operation and folder-level changes in audit/history, with no Admin approval workflow | Confirmed |
+| D-033 | Upload limits | Initial configurable limits: 20 files per batch, 100 MB per file and 500 MB total per batch; backend enforces limits | Confirmed |\n| D-034 | Project reopening | Coordinator reopens immediately by selecting folders, providing a mandatory reason and revised dates; record the operation and folder-level changes in audit/history, with no Admin approval workflow | Confirmed |\n| D-035 | Overdue folder access | An incomplete folder locks member work access after its planned end date; its Key Person retains the restricted ability to submit a delay explanation; Coordinator approval and valid revised dates may restore access, while rejection leaves it locked | Confirmed |
 
 ## Open design items
 
