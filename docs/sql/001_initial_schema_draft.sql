@@ -553,11 +553,6 @@ CREATE TABLE upload_batch_items (
 );
 CREATE INDEX ix_upload_batch_items_status ON upload_batch_items(batch_id,status);
 
-CREATE TABLE project_folder_comments_placeholder_guard (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid()
-);
-DROP TABLE project_folder_comments_placeholder_guard;
-
 CREATE TABLE notifications (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     recipient_user_id UUID NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
