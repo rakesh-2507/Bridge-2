@@ -102,3 +102,7 @@ Created [FILE_AND_FOLDER_MANAGEMENT_POLICY_DRAFT.md](FILE_AND_FOLDER_MANAGEMENT_
 - Restore workflow and physical storage retention period remain open.
 - See [FILE_AND_FOLDER_MANAGEMENT_POLICY_DRAFT.md](FILE_AND_FOLDER_MANAGEMENT_POLICY_DRAFT.md).
 
+
+## Notification delivery scope — confirmed
+
+Release 1 uses in-app notifications only. Each user sees only their own persisted notifications, with unread count and read/unread state. Notification creation is idempotent per event/target/recipient, and clicking a notification rechecks authorization at the destination. Email delivery, email preferences and email delivery jobs are out of scope for Release 1. No notification preference table is required initially. See D-038 in DECISION_LOG.md.
