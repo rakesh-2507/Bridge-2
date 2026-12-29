@@ -301,6 +301,10 @@ Partial-success response example:
 
 A retry with the same idempotency key returns existing outcomes and must not duplicate successful documents. Upload-item `SUCCEEDED` means accepted into quarantine, not cleared for download. Expose scan state separately. A retry strategy for only failed items will be defined with the final upload contract; it must retain references to the original batch/item results. Exact file allowlist remains a policy decision.
 
+### Approved file types (D-041)
+
+The backend allowlist is PDF, DOC, DOCX, TXT, XLS, XLSX, CSV, PPT, PPTX, JPG, JPEG, PNG, GIF, WEBP and ZIP. Reject executables, scripts, macro-enabled Office formats (including DOCM/XLSM/PPTM), disk images and unknown formats. Validate extension, detected MIME and file signature/content; the client-provided Content-Type is not trusted. This applies independently to every file in a batch and every new document version. A mismatch returns `FILE_CONTENT_TYPE_MISMATCH`; a disallowed extension/type returns `FILE_TYPE_NOT_ALLOWED`.
+
 ### Mandatory malware scan lifecycle (D-040)
 
 - Every initial upload and every new version enters `PENDING_SCAN`; store the object in quarantine and enqueue a scan.
