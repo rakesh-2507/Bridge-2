@@ -4,7 +4,7 @@ Status: Approved for the initial release, subject to the explicitly deferred ite
 
 ## 1. Confirmed rules carried forward
 
-1. File bytes live in external/object storage; PostgreSQL stores metadata.
+1. File bytes live on the application's private local filesystem for Release 1; PostgreSQL stores metadata. The storage adapter is replaceable for a future provider.
 2. Every upload creates a document record and an immutable initial version.
 3. Updating a document creates a new immutable version; previous bytes and uploader history remain.
 4. Any authorized member with upload access may upload multiple files to a folder in one batch.
@@ -68,12 +68,12 @@ If these operations are approved:
 
 ## 5. Soft-delete and restore model
 
-Proposed behavior:
-- Soft deletion sets deleted_at, deleted_by and deletion_reason; it does not physically erase object storage bytes.
+Confirmed soft-delete behavior:
+- Soft deletion sets `deleted_at`, `deleted_by` and `deletion_reason`; it does not immediately erase file bytes from the private local filesystem.
 - Deleted items disappear from ordinary folder listings and downloads.
 - Audit and uploader/version history remain.
 - A parent folder cannot be soft-deleted while it contains active descendants or active documents.
-- Restore is permitted only if the parent exists, the target path is valid, no name conflict exists and project/folder state permits restoration.
+- Proposed restore behavior (not approved for Release 1): restore would require the parent to exist, a valid target path, no name conflict and a restorable project/folder state.
 - Restore does not reactivate old membership, assignments or permissions.
 - Soft-deleted document file bytes are retained for **90 days from `deleted_at`**. After that period, an automated cleanup process permanently deletes eligible stored bytes.
 - Cleanup must verify that no active/live document version references the storage object before deleting it; cleanup is idempotent and records its outcome for operational audit.
