@@ -189,6 +189,6 @@ Soft-deleted document version bytes remain on the application's private local fi
 - This 30-day policy is separate from D-043's 90-day soft-deleted-document retention.
 
 
-## Initial malware scanner — confirmed (D-045)
+## Malware scanner provider — deferred (D-045)
 
-Release 1 uses ClamAV as the initial self-hosted malware scanning engine. Files are scanned from private local quarantine through an internal adapter/worker; scanner integration remains replaceable. Only CLEAN versions are downloadable. ClamAV does not guarantee detection of every malicious file, so the existing allowlist, content-signature validation, quarantine and non-execution controls remain mandatory. Deployment placement, signature updates, resource limits, health monitoring, timeout/retry behavior and operational alerts remain to be configured.
+No scanner product/provider is selected or required for Release 1 at this design stage; ClamAV is not included unless separately approved. The mandatory D-040 quarantine, CLEAN-only download and fail-closed rules remain unchanged. The schema and API contracts remain provider-neutral and can integrate a scanner through an internal replaceable adapter once implementation planning selects an option. Provider selection should consider maintenance effort, deployment complexity, updates, performance, reliability and cost.
