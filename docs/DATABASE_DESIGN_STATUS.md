@@ -187,3 +187,8 @@ Soft-deleted document version bytes remain on the application's private local fi
 - PENDING_SCAN remains quarantined until scanning completes.
 - SCAN_FAILED remains quarantined and is retried operationally; it is not deleted under the infected-file retention rule unless a later scan reports INFECTED.
 - This 30-day policy is separate from D-043's 90-day soft-deleted-document retention.
+
+
+## Initial malware scanner — confirmed (D-045)
+
+Release 1 uses ClamAV as the initial self-hosted malware scanning engine. Files are scanned from private local quarantine through an internal adapter/worker; scanner integration remains replaceable. Only CLEAN versions are downloadable. ClamAV does not guarantee detection of every malicious file, so the existing allowlist, content-signature validation, quarantine and non-execution controls remain mandatory. Deployment placement, signature updates, resource limits, health monitoring, timeout/retry behavior and operational alerts remain to be configured.
