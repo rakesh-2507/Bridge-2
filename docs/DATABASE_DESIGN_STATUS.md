@@ -162,7 +162,7 @@ A folder may have at most one PENDING delay request. A pending request blocks an
 
 ## Mandatory malware scanning — confirmed (D-040)
 
-Every upload and every new document version enters quarantine with `PENDING_SCAN`. Only a `CLEAN` version is downloadable. A new version becomes current only after a clean result; the prior clean current version remains current while scanning. `INFECTED` versions are rejected and the uploader is notified. Scanner failures or unavailability remain quarantined and fail closed; operational retries do not require re-upload. The data dictionary, SQL draft, upload security policy, API contract and permission validation now include per-version scan status and this lifecycle. Scanner/provider selection and quarantine retention remain operational policy items.
+Every upload and every new document version enters quarantine with `PENDING_SCAN`. Only a `CLEAN` version is downloadable. A new version becomes current only after a clean result; the prior clean current version remains current while scanning. `INFECTED` versions are rejected and the uploader is notified. Scanner failures or unavailability remain quarantined and fail closed; operational retries do not require re-upload. The data dictionary, SQL draft, upload security policy, API contract and permission validation include per-version scan status and this lifecycle. Quarantine evidence retention is confirmed separately by D-044; scanner provider selection is deferred by D-045.
 
 
 ## File type allowlist — confirmed (D-041)
