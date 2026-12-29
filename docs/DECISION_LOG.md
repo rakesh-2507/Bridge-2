@@ -39,12 +39,13 @@ This file records decisions confirmed during requirements and design discussions
 | D-033 | Upload limits | Initial configurable limits: 20 files per batch, 100 MB per file and 500 MB total per batch; backend enforces limits | Confirmed |\n| D-034 | Project reopening | Coordinator reopens immediately by selecting folders, providing a mandatory reason and revised dates; record the operation and folder-level changes in audit/history, with no Admin approval workflow | Confirmed |\n| D-035 | Overdue folder access | An incomplete folder locks member work access after its planned end date; its Key Person retains the restricted ability to submit a delay explanation; Coordinator approval and valid revised dates may restore access, while rejection leaves it locked | Confirmed |\n| D-036 | In-app notifications | The website provides a notification panel for each user, showing that user's notifications and read/unread state; notifications are persisted and scoped to their recipient | Confirmed |
 
 | D-037 | File/folder management | Creator may rename their own member-created folder/document within writable scope; original uploader may soft-delete own document; creator may soft-delete only an empty member-created folder; no cascading deletion; Coordinator has no content-ownership override; Admin exceptional repair must be explicit, reasoned and audited; folder/document moves are deferred. See FILE_AND_FOLDER_MANAGEMENT_POLICY_DRAFT.md. | Confirmed |
+| D-038 | Notifications | Release 1 delivers in-app notifications only through each user's recipient-scoped notification panel; email delivery is out of scope for Release 1. | Confirmed |
 
 ## Open design items
 
 - Finalize Phase 2 schema and constraints.
 - Define exact Admin exceptional repair endpoint scope and restore workflow.
-- Decide whether email notifications are included in the initial release or added later; the in-app notification panel is confirmed.
+- Define notification event catalogue, delivery/idempotency keys and retention policy for in-app notifications.
 - Finalize file storage provider.
 - Define per-file upload validation, retry/idempotency and batch response contract.\n- Finalize delay-request resubmission/versioning rules.
 - Complete the data dictionary and API contracts.
