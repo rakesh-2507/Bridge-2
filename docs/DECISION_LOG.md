@@ -49,6 +49,8 @@ This file records decisions confirmed during requirements and design discussions
 | D-042 | File storage | Release 1 stores file bytes on the application server's local filesystem, outside PostgreSQL. Storage access is private and uses opaque generated keys. Storage operations are isolated behind a replaceable storage service so a future provider (such as S3-compatible storage) can be adopted without changing document APIs or business logic. | Confirmed |
 | D-043 | Soft-delete retention | Retain soft-deleted document file bytes for 90 days from `deleted_at`, then permanently delete eligible stored bytes. Preserve document/version metadata, uploader attribution and audit history. | Confirmed |
 
+| D-044 | Quarantine evidence retention | Retain INFECTED quarantined file bytes in isolated private storage for 30 days from the malware detection timestamp, then permanently delete the bytes. Preserve scan metadata and audit history. PENDING_SCAN remains quarantined until scanning completes; SCAN_FAILED remains quarantined and is retried operationally until resolved. | Confirmed |
+
 ## Open design items
 
 - Finalize Phase 2 schema and constraints.
