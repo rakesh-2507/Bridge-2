@@ -192,3 +192,18 @@ Soft-deleted document version bytes remain on the application's private local fi
 ## Malware scanner provider — deferred (D-045)
 
 No scanner product/provider is selected or required for Release 1 at this design stage. The mandatory D-040 quarantine, CLEAN-only download and fail-closed rules remain unchanged. The schema and API contracts remain provider-neutral and can integrate a scanner through an internal replaceable adapter once implementation planning selects an option. Provider selection should consider maintenance effort, deployment complexity, updates, performance, reliability and cost.
+
+## Confirmed notification policies
+
+- D-047: in-app notification rows are retained for one year from creation, then removed by an idempotent scheduled cleanup. Audit and project history are unaffected.
+- D-048: membership removal does not delete existing notifications. A former member retains their own notification history until normal retention cleanup.
+- Notification references never grant access; every destination enforces current authorization. No membership or assignment is recreated by opening a notification.
+
+## Implementation transition
+
+The requirements and initial design are sufficient to begin the application foundation. Remaining implementation-level details will be resolved against executable migrations, tests and API schemas rather than extending the design-only phase. The next build sequence is:
+1. Backend foundation: FastAPI app, settings, PostgreSQL connection, SQLAlchemy models, Alembic migrations, health endpoint and test setup.
+2. Authentication and system RBAC: users, login/session lifecycle, current-user endpoint and Admin user management.
+3. Template and project foundation, then folder assignments, scheduling and progress.
+4. Documents, local storage adapter, quarantine integration boundary and notifications.
+5. React application shell, authentication, role-aware navigation and feature screens wired to the API.
