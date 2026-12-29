@@ -109,10 +109,10 @@ File-type allowlist is configurable and must be validated against extension, det
 
 | Table | Important columns and PostgreSQL types | Constraints / indexes |
 |---|---|---|
-| notifications | id UUID PK; recipient_user_id UUID FK users; project_id UUID NULL FK projects; event_type VARCHAR(80); title VARCHAR(180); message TEXT; reference_type VARCHAR(50) NULL; reference_id UUID NULL; is_read BOOLEAN DEFAULT FALSE; read_at TIMESTAMPTZ NULL; created_at TIMESTAMPTZ | index(recipient_user_id,is_read,created_at DESC); index(project_id,created_at DESC). |
+| notifications | id UUID PK; recipient_user_id UUID FK users; project_id UUID NULL FK projects; event_type VARCHAR(80); deduplication_key VARCHAR(180) UNIQUE; title VARCHAR(180); message TEXT; reference_type VARCHAR(50) NULL; reference_id UUID NULL; is_read BOOLEAN DEFAULT FALSE; read_at TIMESTAMPTZ NULL; created_at TIMESTAMPTZ | UNIQUE(deduplication_key); index(recipient_user_id,is_read,created_at DESC); index(project_id,created_at DESC). |
 | (No notification preference table in Release 1) | In-app workflow notifications are mandatory; no per-event opt-out or email preference API is included in the initial release. | Avoid storing unused preference flags; add a preferences table only when configurable delivery channels are implemented. |
 
-Each website user has a notification panel. It shows only notifications addressed to the signed-in user, supports unread count and read state, and can link to a related project/folder/request after normal authorization checks. In-app notification storage and panel are required. Release 1 is in-app only; email delivery, email preference fields and email delivery jobs are out of scope.
+Each website user has a notification panel. The server creates a unique deduplication_key for each logical event/target/recipient so retries do not create duplicate rows. It shows only notifications addressed to the signed-in user, supports unread count and read state, and can link to a related project/folder/request after normal authorization checks. In-app notification storage and panel are required. Release 1 is in-app only; email delivery, email preference fields and email delivery jobs are out of scope.
 
 ## 10. Project lifecycle, reopening, membership requests and audit
 
