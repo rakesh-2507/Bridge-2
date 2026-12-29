@@ -397,3 +397,10 @@ Release 1 is in-app only. Notification panel/list/count/read operations are scop
 - Any provider selected during implementation planning must be invoked through an internal replaceable adapter. No browser user, Project Member, Key Person, Coordinator or Admin can directly set scan status or call a public scan-completion endpoint.
 - The backend validates scan job/version identity and owns the authoritative state transition. Only a CLEAN result permits download; Admin and Coordinator access does not bypass quarantine.
 - If no scanner is configured or available, files remain quarantined and unavailable; no role can bypass scanning.
+
+## Notification authorization after membership removal
+
+- All roles may read and update read state only for their own notification rows.
+- Former Project Members retain access to their own existing notification history, even after membership removal or leave.
+- This does not grant project, folder, document, report or request access. Referenced resources are independently authorized at access time.
+- Notification cleanup follows D-047 and does not depend on current membership status.
