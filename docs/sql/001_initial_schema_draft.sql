@@ -756,3 +756,6 @@ COMMIT;
 --     then removed by an idempotent cleanup job only when no live version references the object.
 --     Keep document/version metadata and audit/uploader history; document_versions.storage_deleted_at
 --     records physical byte cleanup. Admin-only document restore is permitted within the same
+--     90-day window only when the parent folder/project remain valid and required bytes remain;
+--     require a mandatory reason and immutable audit record (D-046). Folder restore is excluded
+--     from Release 1. Quarantine evidence has a separate retention policy.
