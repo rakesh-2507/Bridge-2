@@ -13,6 +13,9 @@ Status: Draft implementation catalogue for the confirmed Release 1 in-app-only c
 - New notifications are unread by default. Marking read sets read_at; marking unread is not in Release 1.
 - Notifications are mandatory workflow messages in Release 1. No per-event preferences or email delivery are included.
 - Do not delete notification history as a side effect of project/member removal.
+- Retain notification rows for one year from `created_at` (D-047). An idempotent scheduled cleanup job permanently deletes rows older than the retention window.
+- Cleanup applies only to notification rows; it must not delete audit logs, project status/progress/schedule history, comments, documents, or other business records.
+- Cleanup must be safely repeatable and processed in bounded batches. Expired notifications may disappear from the user's panel and unread count.
 
 ## 2. Initial event catalogue
 
@@ -93,7 +96,7 @@ Do not return deduplication_key to the client.
 
 ## 6. Items requiring later operational definition
 
-- Notification retention period and cleanup/archive strategy.
+- Exact cleanup batch size, schedule cadence and operational monitoring for the confirmed one-year notification retention policy (D-047).
 - Whether a user can see a notification after their project membership is revoked (recommended: retain in the user's own history, but destination remains inaccessible).
 - Exact title/message copy and localization strategy.
 - Whether optional browser push notifications are ever added; not included in Release 1.
