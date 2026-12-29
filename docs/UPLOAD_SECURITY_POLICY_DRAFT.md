@@ -1,6 +1,6 @@
 # Bridge 2.0 — Upload Security Policy
 
-Status: Initial-release security policy. Malware scanning/quarantine (D-040), the file-type allowlist (D-041), quarantine evidence retention (D-044), and ClamAV as the initial self-hosted scanner (D-045) are confirmed.
+Status: Initial-release security policy. Malware scanning/quarantine (D-040), the file-type allowlist (D-041), and quarantine evidence retention (D-044) are confirmed. Scanner provider selection is deferred by D-045; ClamAV is not included or required.
 
 ## 1. Approved initial file allowlist (D-041)
 
@@ -57,17 +57,15 @@ Excluded by default: executable files, scripts, macro-enabled Office formats (in
 - PENDING_SCAN remains quarantined until scanning completes. SCAN_FAILED remains quarantined and is retried operationally; the 30-day infected retention rule applies only after an INFECTED result.
 - This is separate from D-043's 90-day retention for soft-deleted documents.
 
-## 6. ClamAV scanner integration (D-045)
+## 6. Scanner provider selection — deferred (D-045)
 
-- ClamAV is the initial self-hosted malware scanning engine for Release 1.
-- Run ClamAV within the application's controlled environment and scan files from private local quarantine; do not send project files to a public scanning service.
-- Invoke ClamAV only through an internal scanner adapter/worker. Public APIs expose safe per-version scan status, not scanner commands, raw output or quarantine paths.
-- Keep the adapter replaceable so another scanner can be adopted later without changing document APIs or business workflows.
-- A ClamAV CLEAN result is required before a version can be downloaded. Scanner outage, timeout or error remains fail-closed as specified by D-040.
-- ClamAV signatures must be kept updated and scanner health monitored. Exact deployment placement, update cadence, resource limits, timeouts, retry schedule and alerts remain operational implementation settings.
-- ClamAV does not guarantee detection of every malicious file; file allowlisting, signature validation, quarantine, authorization and non-execution safeguards remain mandatory.
+- No scanner product/provider is selected or required at this design stage. Do not install or configure ClamAV for Release 1 unless separately approved.
+- The mandatory D-040 scan lifecycle remains in force: every upload/version is quarantined, only CLEAN versions are downloadable, and scanner errors/unavailability fail closed.
+- During implementation planning, evaluate the simplest maintainable scanner option against deployment effort, update/maintenance burden, performance, reliability and cost.
+- Any selected provider must integrate behind a small replaceable scanner adapter. Public document APIs and the database scan lifecycle must not depend on a vendor-specific interface.
+- If no scanner is configured or available, files remain quarantined; there is no bypass or automatic release.
 
 ## 7. Remaining operational decisions
 
-- Finalize ClamAV deployment details: service placement, signature update cadence, resource limits, health monitoring, scan timeout/retry policy and operational alerts.
+- Evaluate and select a scanner provider during implementation planning; ClamAV is not selected. Define deployment and operational settings only after provider selection.
 - Additional archive formats (such as .7z) are not allowed in Release 1; any future addition requires explicit security review and a new decision.
