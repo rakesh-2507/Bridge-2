@@ -61,12 +61,13 @@ Round the result to the nearest whole percentage.
 ## Document upload and versioning rules
 
 - Any authorized project member with upload access to a folder may upload multiple files in one batch.
-- The same authorization and schedule checks apply to every file in the batch.
-- Uploading a new file creates its own document record and initial version record.
+- Each file is validated independently for authorization, schedule access, file type, size and other configured constraints.
+- **Partial success:** valid files are accepted even when other files in the batch fail; the response reports a result for each file so failures can be retried independently.
+- Each newly uploaded file creates its own document record and initial version record.
 - Uploading a revision to an existing document creates a new immutable version; it does not overwrite prior file bytes.
 - The original document uploader remains the document owner/uploader of record.
 - Every version separately records the member who uploaded that version.
-- Multi-file batch failure behavior, file count/size limits and upload retry semantics remain to be finalized.
+- File count/size limits, retry/idempotency keys and exact response contract remain to be finalized.
 
 ## Required next reviews
 
