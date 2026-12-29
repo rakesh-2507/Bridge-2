@@ -603,6 +603,7 @@ CREATE TABLE notifications (
     recipient_user_id UUID NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
     project_id UUID REFERENCES projects(id) ON DELETE RESTRICT,
     event_type VARCHAR(80) NOT NULL,
+    deduplication_key VARCHAR(180) NOT NULL UNIQUE,
     title VARCHAR(180) NOT NULL,
     message TEXT NOT NULL,
     reference_type VARCHAR(50),
@@ -619,15 +620,7 @@ CREATE INDEX ix_notifications_recipient_unread
 CREATE INDEX ix_notifications_recipient_time
     ON notifications(recipient_user_id,created_at DESC);
 
-CREATE TABLE notification_preferences (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    user_id UUID NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
-    event_type VARCHAR(80) NOT NULL,
-    in_app_enabled BOOLEAN NOT NULL DEFAULT TRUE,
-    email_enabled BOOLEAN NOT NULL DEFAULT FALSE,
-    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-    CONSTRAINT uq_notification_preference UNIQUE(user_id,event_type)
-);
+-- Release 1 has mandatory in-app notifications only; no preference table is required.
 
 CREATE TABLE project_status_history (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
