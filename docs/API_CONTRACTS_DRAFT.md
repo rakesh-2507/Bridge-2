@@ -216,6 +216,8 @@ The folder tree response distinguishes TEMPLATE and MEMBER_CREATED folders. Dire
 
 Schedule writes validate parent bounds, FS dependencies, cycles and project end-date recalculation in one transaction. If a folder is overdue and incomplete, member work access remains locked until an approved schedule change and all other access conditions permit work.
 
+Delay-request rules: only the exact folder Key Person may submit while the folder is overdue-locked. At most one PENDING request may exist per folder; a submission while another is pending returns 409 `DELAY_REQUEST_ALREADY_PENDING`. If a request is rejected, the Key Person may submit a new request while the folder remains overdue; the new submission creates a new request ID and immutable history row. Approved/rejected requests are never overwritten or reopened. Approval must include valid revised dates, update the schedule and schedule history transactionally, recalculate dependent/parent/project dates, and re-evaluate access. If a later approved schedule occurrence becomes overdue again, another new request may be submitted.
+
 ## 9. Progress
 
 | Method | Endpoint | Purpose | Access |
