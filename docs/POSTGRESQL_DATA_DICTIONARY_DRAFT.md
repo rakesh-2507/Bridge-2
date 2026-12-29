@@ -168,7 +168,7 @@ These are not blockers to drafting the schema, but must be settled before migrat
 - Exact Coordinator/Admin exceptional content-operation permissions. Current proposed model: Coordinator views/downloads but does not silently modify/delete member content; Admin exceptional move/rename/restore/delete requires reason and audit.
 - Select the deployment's local storage directory, disk capacity/backup strategy and permissions before production.
 - Define notification event catalogue, retention policy and operational cleanup policy; in-app-only Release 1 scope is confirmed.
-- Select a scanner provider during implementation planning and define its deployment/operational configuration; no vendor, including ClamAV, is currently selected (D-045).
+- Select a scanner provider during implementation planning and define its deployment/operational configuration; no scanner vendor is currently selected (D-045).
 
 - Final idempotency retention period and upload response shape.
 - Whether user email uniqueness should be case-insensitive via CITEXT or normalized lowercase.
