@@ -142,7 +142,7 @@ Created [FILE_AND_FOLDER_MANAGEMENT_POLICY_DRAFT.md](FILE_AND_FOLDER_MANAGEMENT_
 - Coordinator has no content-ownership override.
 - Admin exceptional repair requires explicit operations, a mandatory reason and immutable audit history.
 - Folder/document move is deferred from the initial release.
-- Restore workflow and permissions remain open; soft-deleted document bytes are retained for 90 days from `deleted_at` (D-043), then physically deleted while metadata and audit history remain.
+- Soft-deleted document bytes are retained for 90 days from `deleted_at` (D-043). Admin-only document restore within that window is approved by D-046, subject to valid parent/project, available bytes, mandatory reason and audit. Folder restore is excluded from Release 1.
 - See [FILE_AND_FOLDER_MANAGEMENT_POLICY_DRAFT.md](FILE_AND_FOLDER_MANAGEMENT_POLICY_DRAFT.md).
 
 
@@ -177,7 +177,7 @@ Release 1 stores file bytes on the application server's private local filesystem
 
 ## Soft-deleted document retention — confirmed (D-043)
 
-Soft-deleted document version bytes remain on the application's private local filesystem for 90 days from the document's `deleted_at` timestamp. An idempotent internal cleanup process then permanently deletes eligible bytes after checking that no live version references the storage object. Document/version metadata, original uploader and version-uploader attribution, and audit history remain in PostgreSQL. The 90-day grace period does not approve a restore endpoint; restore workflow/permissions remain separately open. Infected/quarantined upload evidence has a separate retention policy.
+Soft-deleted document version bytes remain on the application's private local filesystem for 90 days from the document's `deleted_at` timestamp. An idempotent internal cleanup process then permanently deletes eligible bytes after checking that no live version references the storage object. Document/version metadata, original uploader and version-uploader attribution, and audit history remain in PostgreSQL. Admin-only document restore within the 90-day window is approved by D-046, subject to valid parent/project, available bytes, mandatory reason and audit. Folder restore is excluded from Release 1. Infected/quarantined upload evidence has a separate retention policy.
 
 
 ## Quarantine evidence retention — confirmed (D-044)
