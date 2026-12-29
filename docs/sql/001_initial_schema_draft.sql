@@ -537,7 +537,7 @@ CREATE TABLE upload_batch_items (
     batch_id UUID NOT NULL REFERENCES upload_batches(id) ON DELETE RESTRICT,
     input_index INTEGER NOT NULL CHECK (input_index >= 0),
     original_filename VARCHAR(255) NOT NULL,
-    file_size_bytes BIGINT NOT NULL CHECK (file_size_bytes > 0),
+    file_size_bytes BIGINT NOT NULL CHECK (file_size_bytes > 0 AND file_size_bytes <= 104857600),
     status VARCHAR(20) NOT NULL DEFAULT 'PENDING'
         CHECK (status IN ('PENDING','SUCCEEDED','FAILED')),
     project_document_id UUID REFERENCES project_documents(id) ON DELETE RESTRICT,
