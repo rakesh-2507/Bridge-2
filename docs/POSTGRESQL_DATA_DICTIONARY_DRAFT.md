@@ -110,9 +110,9 @@ File-type allowlist is configurable and must be validated against extension, det
 | Table | Important columns and PostgreSQL types | Constraints / indexes |
 |---|---|---|
 | notifications | id UUID PK; recipient_user_id UUID FK users; project_id UUID NULL FK projects; event_type VARCHAR(80); title VARCHAR(180); message TEXT; reference_type VARCHAR(50) NULL; reference_id UUID NULL; is_read BOOLEAN DEFAULT FALSE; read_at TIMESTAMPTZ NULL; created_at TIMESTAMPTZ | index(recipient_user_id,is_read,created_at DESC); index(project_id,created_at DESC). |
-| notification_preferences | id UUID PK; user_id UUID FK users; event_type VARCHAR(80); in_app_enabled BOOLEAN DEFAULT TRUE; email_enabled BOOLEAN DEFAULT FALSE; updated_at TIMESTAMPTZ | UNIQUE(user_id,event_type). |
+| (No notification preference table in Release 1) | In-app workflow notifications are mandatory; no per-event opt-out or email preference API is included in the initial release. | Avoid storing unused preference flags; add a preferences table only when configurable delivery channels are implemented. |
 
-Each website user has a notification panel. It shows only notifications addressed to the signed-in user, supports unread count and read state, and can link to a related project/folder/request after normal authorization checks. In-app notification storage and panel are required. Email delivery is not assumed for the first release.
+Each website user has a notification panel. It shows only notifications addressed to the signed-in user, supports unread count and read state, and can link to a related project/folder/request after normal authorization checks. In-app notification storage and panel are required. Release 1 is in-app only; email delivery, email preference fields and email delivery jobs are out of scope.
 
 ## 10. Project lifecycle, reopening, membership requests and audit
 
@@ -165,7 +165,7 @@ Validate index choices against actual query plans once representative data exist
 These are not blockers to drafting the schema, but must be settled before migration generation:
 - Exact Coordinator/Admin exceptional content-operation permissions. Current proposed model: Coordinator views/downloads but does not silently modify/delete member content; Admin exceptional move/rename/restore/delete requires reason and audit.
 - Exact initial allowed file extensions/MIME types.
-- Whether email notifications are included in the initial release. In-app panel is confirmed.
+- Define notification event catalogue, retention policy and operational cleanup policy; in-app-only Release 1 scope is confirmed.
 - Final delay-request resubmission rule and whether one pending request per folder is sufficient.
 - Final idempotency retention period and upload response shape.
 - Whether user email uniqueness should be case-insensitive via CITEXT or normalized lowercase.
