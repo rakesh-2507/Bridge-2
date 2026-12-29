@@ -1,6 +1,6 @@
 # Bridge 2.0 — Upload Security Policy
 
-Status: Initial-release security policy. Malware scanning/quarantine (D-040) and the file-type allowlist (D-041) are confirmed.
+Status: Initial-release security policy. Malware scanning/quarantine (D-040), the file-type allowlist (D-041), quarantine evidence retention (D-044), and ClamAV as the initial self-hosted scanner (D-045) are confirmed.
 
 ## 1. Approved initial file allowlist (D-041)
 
