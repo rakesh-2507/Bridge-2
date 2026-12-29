@@ -51,12 +51,13 @@ This file records decisions confirmed during requirements and design discussions
 
 | D-044 | Quarantine evidence retention | Retain INFECTED quarantined file bytes in isolated private storage for 30 days from the malware detection timestamp, then permanently delete the bytes. Preserve scan metadata and audit history. PENDING_SCAN remains quarantined until scanning completes; SCAN_FAILED remains quarantined and is retried operationally until resolved. | Confirmed |
 
-| D-045 | Malware scanner provider | No scanner product/provider is selected for Release 1. Keep the mandatory scan/quarantine lifecycle in D-040, but defer provider selection until implementation planning. Do not add or install ClamAV unless separately approved. Any selected scanner must integrate through a replaceable adapter and preserve fail-closed behavior. | Confirmed |
+| D-045 | Malware scanner provider | No scanner product/provider is selected for Release 1. Keep the mandatory scan/quarantine lifecycle in D-040, but defer provider selection until implementation planning. Any selected scanner must integrate through a replaceable adapter and preserve fail-closed behavior. | Confirmed |
+| D-046 | Document restore | Release 1 allows Admin-only restoration of soft-deleted documents within 90 days of deletion, only while the parent folder and project remain valid and required file bytes remain available. Require a reason and immutable audit record. Coordinators and Project Members cannot restore documents; expired or physically purged files cannot be restored. Folder restore is not included. | Confirmed |
 
 ## Open design items
 
 - Finalize Phase 2 schema and constraints.
-- Define exact Admin exceptional repair endpoint scope and restore workflow.
+- Define exact Admin exceptional repair endpoint scope beyond the approved document-restore operation (D-046).
 - Define notification event catalogue, delivery/idempotency keys and retention policy for in-app notifications.
 - Select the deployment's local storage directory, disk capacity/backup strategy and permissions before production.
 - Define per-file upload validation, retry/idempotency and batch response contract.
