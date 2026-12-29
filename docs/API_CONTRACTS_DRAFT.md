@@ -528,3 +528,9 @@ Do not return internal storage keys, password hashes, token secrets, stack trace
 - The trusted internal result handler must validate the version and scan attempt, persist `scan_status`, `scanned_at`, `scanner_name`, `scanner_version` and `scan_result_code`, and atomically promote a newly CLEAN version when appropriate.
 - `CLEAN` is the only downloadable state. `INFECTED` is rejected and retained in isolated quarantine for 30 days from detection (D-044), after which internal cleanup deletes bytes but retains metadata/audit. `SCAN_FAILED` remains quarantined and is retried; scanner outage or timeout fails closed.
 - Keep scanner integration behind a replaceable adapter so provider selection or replacement does not change the public API contract. If no scanner is configured or available, files remain quarantined; all other upload security controls remain required.
+
+## Notification history after membership removal
+
+Existing notifications remain available to their original recipient after project membership removal, voluntary leave, or assignment revocation. Notification list and read-state endpoints remain recipient-scoped and do not require current membership in the referenced project. The one-year retention policy applies.
+
+A notification reference never grants access. Every referenced resource endpoint must independently authorize the current user. If the user no longer has access, return the normal 404/403 behavior for that resource; do not restore membership or assignments.
