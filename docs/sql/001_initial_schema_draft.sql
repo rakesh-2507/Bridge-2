@@ -635,6 +635,9 @@ CREATE INDEX ix_notifications_recipient_time
     ON notifications(recipient_user_id,created_at DESC);
 
 -- Release 1 has mandatory in-app notifications only; no preference table is required.
+-- D-047: retain notification rows for one year from created_at, then remove expired
+-- rows through an idempotent scheduled cleanup job. Cleanup must not touch audit or
+-- project/business history. Use bounded batches; no additional retention column is needed.
 
 CREATE TABLE project_status_history (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
