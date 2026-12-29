@@ -103,7 +103,7 @@ A progress update and its history row must commit in one transaction. Reject an 
 
 Any authorized member with upload access may upload multiple files and upload new versions. Every new file has its own document and initial version; every revision creates a new immutable version. Preserve original uploader and per-version uploader separately. Batch limits initially: 20 files, 100 MiB per file, 500 MiB total. Backend enforcement is authoritative. Files are validated independently; valid files succeed when other files fail. If aggregate batch size exceeds 500 MiB, reject the batch before accepting any item. Use idempotency keys to prevent duplicate successful uploads during retries. Each input item returns its own outcome.
 
-File-type allowlist is configurable and must be validated against extension and detected content/MIME, not filename alone. The exact initial allowlist is still awaiting confirmation.
+File-type allowlist is configurable and must be validated against extension, detected content signature and MIME type, not filename alone. The proposed initial list and upload security rules are in [UPLOAD_SECURITY_POLICY_DRAFT.md](UPLOAD_SECURITY_POLICY_DRAFT.md); the exact initial allowlist is still awaiting confirmation.
 
 ## 9. Notifications
 
