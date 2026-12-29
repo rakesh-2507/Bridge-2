@@ -393,7 +393,7 @@ Release 1 is in-app only. Notification panel/list/count/read operations are scop
 
 ## 15. Malware scanner provider — deferred (D-045)
 
-- No scanner product/provider is selected or required for Release 1 at this design stage; ClamAV is not included unless separately approved.
+- No scanner product/provider is selected or required for Release 1 at this design stage.
 - The D-040 quarantine and fail-closed rules remain mandatory regardless of provider choice.
 - Any provider selected during implementation planning must be invoked through an internal replaceable adapter. No browser user, Project Member, Key Person, Coordinator or Admin can directly set scan status or call a public scan-completion endpoint.
 - The backend validates scan job/version identity and owns the authoritative state transition. Only a CLEAN result permits download; Admin and Coordinator access does not bypass quarantine.
