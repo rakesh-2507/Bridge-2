@@ -29,7 +29,7 @@ Excluded by default: executable files, scripts, macro-enabled Office formats (in
 - Malware scanning is mandatory for every uploaded file and every new document version. The file bytes and version metadata remain quarantined/unavailable until a scanner returns CLEAN.
 - Only a CLEAN version may be downloaded. The API must deny download and preview for PENDING_SCAN, INFECTED or SCAN_FAILED versions.
 - If a new version is uploaded, keep the prior CLEAN current version as the document's current downloadable version until the new version is CLEAN. Promote the new version to current atomically only after a CLEAN result. If no prior clean version exists, the document has no downloadable current version while scanning.
-- INFECTED files are rejected, retained only as isolated quarantine evidence according to the configured security/retention policy, and the uploader is notified. They must never be released to project members.
+- INFECTED files are rejected, retained only in isolated private quarantine for 30 days from the scanner detection timestamp (D-044), and the uploader is notified. After 30 days, an internal idempotent cleanup job permanently deletes the bytes while preserving scan metadata and audit history. They must never be released to project members.
 - Scanner errors, timeouts or unavailability fail closed: retain the file in quarantine with SCAN_FAILED (or retry-pending operational state); never treat an unknown result as CLEAN. Retry scanning operationally without requiring the user to upload again. Notify the uploader if the file cannot be scanned and remains unavailable.
 - Store scan status, scan completion timestamp, scanner identifier/version and a safe result code for each immutable document version. Do not store raw scanner output or expose internal quarantine/storage keys through APIs.
 - Never expose internal storage keys or local filesystem paths in API responses. Only authorized download endpoints may stream CLEAN content.
@@ -50,8 +50,24 @@ Excluded by default: executable files, scripts, macro-enabled Office formats (in
 - This rule applies to soft-deleted documents; infected/quarantined upload evidence has a separate retention policy and is not implicitly covered by the 90-day rule.
 - The cleanup process must be idempotent, log successful/failed cleanup outcomes and safely retry transient filesystem errors.
 
-## 5. Remaining operational decisions
+## 5. Quarantine evidence retention (D-044)
 
-- Select and deploy the malware scanner/provider and define operational retry/alerting configuration; mandatory fail-closed behavior is confirmed.
-- Define separate quarantine-evidence retention and physical deletion rules for INFECTED/failed-scan uploads; D-043 covers soft-deleted documents only.
+- Retain INFECTED bytes in isolated private quarantine for 30 days from the scanner detection timestamp, then permanently delete the bytes through an internal idempotent cleanup job.
+- Preserve document/version metadata, scan results and audit history after byte deletion; use the existing per-version physical cleanup timestamp to record successful deletion.
+- PENDING_SCAN remains quarantined until scanning completes. SCAN_FAILED remains quarantined and is retried operationally; the 30-day infected retention rule applies only after an INFECTED result.
+- This is separate from D-043's 90-day retention for soft-deleted documents.
+
+## 6. ClamAV scanner integration (D-045)
+
+- ClamAV is the initial self-hosted malware scanning engine for Release 1.
+- Run ClamAV within the application's controlled environment and scan files from private local quarantine; do not send project files to a public scanning service.
+- Invoke ClamAV only through an internal scanner adapter/worker. Public APIs expose safe per-version scan status, not scanner commands, raw output or quarantine paths.
+- Keep the adapter replaceable so another scanner can be adopted later without changing document APIs or business workflows.
+- A ClamAV CLEAN result is required before a version can be downloaded. Scanner outage, timeout or error remains fail-closed as specified by D-040.
+- ClamAV signatures must be kept updated and scanner health monitored. Exact deployment placement, update cadence, resource limits, timeouts, retry schedule and alerts remain operational implementation settings.
+- ClamAV does not guarantee detection of every malicious file; file allowlisting, signature validation, quarantine, authorization and non-execution safeguards remain mandatory.
+
+## 7. Remaining operational decisions
+
+- Finalize ClamAV deployment details: service placement, signature update cadence, resource limits, health monitoring, scan timeout/retry policy and operational alerts.
 - Additional archive formats (such as .7z) are not allowed in Release 1; any future addition requires explicit security review and a new decision.
