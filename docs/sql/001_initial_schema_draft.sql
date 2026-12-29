@@ -755,4 +755,4 @@ COMMIT;
 -- 16. Soft-deleted document bytes are retained for 90 days from deleted_at (D-043),
 --     then removed by an idempotent cleanup job only when no live version references the object.
 --     Keep document/version metadata and audit/uploader history; document_versions.storage_deleted_at
---     records physical byte cleanup. Quarantine evidence has a separate retention policy.
+--     records physical byte cleanup. Admin-only document restore is permitted within the same
