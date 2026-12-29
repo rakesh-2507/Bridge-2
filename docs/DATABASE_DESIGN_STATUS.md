@@ -168,3 +168,8 @@ Every upload and every new document version enters quarantine with `PENDING_SCAN
 ## File type allowlist — confirmed (D-041)
 
 Release 1 allows PDF, DOC, DOCX, TXT, XLS, XLSX, CSV, PPT, PPTX, JPG, JPEG, PNG, GIF, WEBP and ZIP. Executables, scripts, macro-enabled Office formats, disk images and unknown formats are blocked. Backend validates extension and actual detected content/MIME signature. Every accepted file is still quarantined pending the mandatory D-040 malware scan.
+
+
+## File storage — confirmed (D-042)
+
+Release 1 stores file bytes on the application server's private local filesystem, outside PostgreSQL. The storage service uses opaque provider-neutral keys and does not expose filesystem paths. A replaceable adapter allows a future S3-compatible or other storage provider without changing document APIs/business logic. Production deployment still needs a persistent storage path/volume, permissions, capacity monitoring and backup policy.
