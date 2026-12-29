@@ -83,3 +83,8 @@ Initial configurable upload limits:
 3. Produce a complete data dictionary with types, nullability, constraints and indexes.
 4. Produce API request/response contracts.
 5. Review the schema and API contracts before coding.
+
+
+## File and folder management policy
+
+Created [FILE_AND_FOLDER_MANAGEMENT_POLICY_DRAFT.md](FILE_AND_FOLDER_MANAGEMENT_POLICY_DRAFT.md). It preserves confirmed ownership, soft-delete and content-protection rules, and proposes conservative defaults for creator rename, original-uploader soft-delete, blocked non-empty folder deletion, restore/retention, moves and exceptional Admin repair. All unconfirmed permissions remain explicitly Proposed; no Coordinator/Admin content override is treated as approved.
