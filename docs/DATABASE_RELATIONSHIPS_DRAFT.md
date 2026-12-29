@@ -82,7 +82,7 @@ Document rules:
 - **Partial success:** successful files are committed independently; failed files return individual error results and can be retried without re-uploading successful files.
 - Original uploader and version history remain preserved when a member leaves or is removed.
 
-## Lifecycle, notifications and audit
+## Overdue folder access and delay review\n\n- An incomplete official folder locks member work access after its planned end date.\n- The Key Person retains a restricted action to submit a delay explanation while the folder is locked.\n- The Coordinator approves or rejects the request and may set revised dates.\n- Approval does not bypass project hold/completed/cancelled state, assignment validity or other schedule constraints; access returns only when all applicable rules permit it.\n- Rejection leaves the folder locked. Record request decisions, schedule changes and access lock/unlock events in history/audit.\n\n## Lifecycle, notifications and audit
 
 - projects 1—many project_status_history
 - projects 1—many project_reopen_requests
