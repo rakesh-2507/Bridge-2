@@ -53,6 +53,7 @@ This file records decisions confirmed during requirements and design discussions
 
 | D-045 | Malware scanner provider | No scanner product/provider is selected for Release 1. Keep the mandatory scan/quarantine lifecycle in D-040, but defer provider selection until implementation planning. Any selected scanner must integrate through a replaceable adapter and preserve fail-closed behavior. | Confirmed |
 | D-046 | Document restore | Release 1 allows Admin-only restoration of soft-deleted documents within 90 days of deletion, only while the parent folder and project remain valid and required file bytes remain available. Require a reason and immutable audit record. Coordinators and Project Members cannot restore documents; expired or physically purged files cannot be restored. Folder restore is not included. | Confirmed |
+| D-047 | In-app notification retention | Retain in-app notification records for one year from `created_at`, then permanently delete expired notification rows through an idempotent scheduled cleanup job. This does not delete or shorten retention of audit logs, project activity/history, documents, or other business records. | Confirmed |
 
 ## Open design items
 
