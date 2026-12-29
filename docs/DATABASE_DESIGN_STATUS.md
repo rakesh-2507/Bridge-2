@@ -163,3 +163,8 @@ A folder may have at most one PENDING delay request. A pending request blocks an
 ## Mandatory malware scanning — confirmed (D-040)
 
 Every upload and every new document version enters quarantine with `PENDING_SCAN`. Only a `CLEAN` version is downloadable. A new version becomes current only after a clean result; the prior clean current version remains current while scanning. `INFECTED` versions are rejected and the uploader is notified. Scanner failures or unavailability remain quarantined and fail closed; operational retries do not require re-upload. The data dictionary, SQL draft, upload security policy, API contract and permission validation now include per-version scan status and this lifecycle. Scanner/provider selection and quarantine retention remain operational policy items.
+
+
+## File type allowlist — confirmed (D-041)
+
+Release 1 allows PDF, DOC, DOCX, TXT, XLS, XLSX, CSV, PPT, PPTX, JPG, JPEG, PNG, GIF, WEBP and ZIP. Executables, scripts, macro-enabled Office formats, disk images and unknown formats are blocked. Backend validates extension and actual detected content/MIME signature. Every accepted file is still quarantined pending the mandatory D-040 malware scan.
