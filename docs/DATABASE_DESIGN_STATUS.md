@@ -88,3 +88,17 @@ Initial configurable upload limits:
 ## File and folder management policy
 
 Created [FILE_AND_FOLDER_MANAGEMENT_POLICY_DRAFT.md](FILE_AND_FOLDER_MANAGEMENT_POLICY_DRAFT.md). It preserves confirmed ownership, soft-delete and content-protection rules, and proposes conservative defaults for creator rename, original-uploader soft-delete, blocked non-empty folder deletion, restore/retention, moves and exceptional Admin repair. All unconfirmed permissions remain explicitly Proposed; no Coordinator/Admin content override is treated as approved.
+
+
+## Approved file and folder management policy
+
+- Creator may rename their own member-created folders/documents within writable scope.
+- Creator may soft-delete their own member-created folder only when it has no active documents or child folders; cascading deletion is prohibited.
+- Original uploader may soft-delete their own document, subject to lifecycle, schedule and retention checks.
+- Original uploader identity and each version uploader remain preserved.
+- Coordinator has no content-ownership override.
+- Admin exceptional repair requires explicit operations, a mandatory reason and immutable audit history.
+- Folder/document move is deferred from the initial release.
+- Restore workflow and physical storage retention period remain open.
+- See [FILE_AND_FOLDER_MANAGEMENT_POLICY_DRAFT.md](FILE_AND_FOLDER_MANAGEMENT_POLICY_DRAFT.md).
+
