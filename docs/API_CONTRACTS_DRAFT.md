@@ -255,7 +255,7 @@ The API rejects progress updates for member-created folders, non-leaf official f
 
 ### Upload request and response
 
-Request: `multipart/form-data` with repeated `files` parts and an `Idempotency-Key` header. Maximum 20 files, 100 MiB per file and 500 MiB combined. If combined size exceeds the batch limit, reject the entire request before accepting files.
+Request: `multipart/form-data` with repeated `files` parts and an `Idempotency-Key` header. Maximum 20 files, 100 MiB per file and 500 MiB combined. If combined size exceeds the batch limit, reject the entire request before accepting files. A successful upload acceptance creates a quarantined document version with `scan_status=PENDING_SCAN`; acceptance does not mean the file is downloadable.
 
 Partial-success response example:
 ```json
@@ -295,7 +295,7 @@ Partial-success response example:
 }
 ```
 
-A retry with the same idempotency key returns existing outcomes and must not duplicate successful documents. A retry strategy for only failed items will be defined with the final upload contract; it must retain references to the original batch/item results. Exact file allowlist remains a policy decision.
+A retry with the same idempotency key returns existing outcomes and must not duplicate successful documents. Upload-item `SUCCEEDED` means accepted into quarantine, not cleared for download. Expose scan state separately. A retry strategy for only failed items will be defined with the final upload contract; it must retain references to the original batch/item results. Exact file allowlist remains a policy decision.\n\n### Mandatory malware scan lifecycle (D-040)\n\n- Every initial upload and every new version enters `PENDING_SCAN`; store the object in quarantine and enqueue a scan.\n- Scan states are `PENDING_SCAN`, `CLEAN`, `INFECTED` and `SCAN_FAILED`. Only `CLEAN` permits download. No preview or download endpoint may serve any other state.\n- A first version is not set as `current_version_id` until it becomes CLEAN. When replacing an existing document, retain the previous CLEAN current version until the new version is CLEAN; then atomically promote the new version.\n- A CLEAN result records `scanned_at`, scanner name/version and a safe result code. INFECTED is rejected, never promoted, and triggers an in-app notification to the uploader. SCAN_FAILED remains quarantined and triggers operational retry/alerting; notify the uploader that the file is unavailable if it cannot be scanned.\n- Scanner timeout/unavailability is fail-closed. The user must not be able to bypass scanning by retrying download or changing the file URL.\n- Scan completion is an internal service operation, not a public member endpoint. It must verify the scan job/version identity and update scan state/current version transactionally. Scan status changes are audited.\n- New-version upload responses include `scan_status` and `download_available`; document detail/version responses expose the same safe fields. Download endpoints resolve only a CLEAN version. The API never exposes quarantine keys or raw scanner output.
 
 
 ### 10.1 Approved ownership and deletion rules
