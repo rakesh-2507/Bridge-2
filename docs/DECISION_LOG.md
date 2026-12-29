@@ -47,6 +47,7 @@ This file records decisions confirmed during requirements and design discussions
 | D-040 | Malware scanning | Every uploaded file and every new document version is quarantined until malware scanning reports CLEAN. Infected files are rejected; scanner failures/unavailability remain quarantined. Downloads are allowed only for CLEAN versions. A new version becomes current only after it passes scanning; the previous clean current version remains current until then. | Confirmed |
 | D-041 | File type allowlist | Release 1 allows PDF, DOC, DOCX, TXT, XLS, XLSX, CSV, PPT, PPTX, JPG, JPEG, PNG, GIF, WEBP and ZIP. Executables, scripts, macro-enabled Office formats, disk images and unknown formats are blocked. Backend validates both extension and actual content/MIME signature. | Confirmed |
 | D-042 | File storage | Release 1 stores file bytes on the application server's local filesystem, outside PostgreSQL. Storage access is private and uses opaque generated keys. Storage operations are isolated behind a replaceable storage service so a future provider (such as S3-compatible storage) can be adopted without changing document APIs or business logic. | Confirmed |
+| D-043 | Soft-delete retention | Retain soft-deleted document file bytes for 90 days from `deleted_at`, then permanently delete eligible stored bytes. Preserve document/version metadata, uploader attribution and audit history. | Confirmed |
 
 ## Open design items
 
