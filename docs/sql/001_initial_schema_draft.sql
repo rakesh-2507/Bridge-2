@@ -504,6 +504,12 @@ CREATE TABLE document_versions (
     file_size_bytes BIGINT NOT NULL CHECK (file_size_bytes > 0),
     checksum_sha256 CHAR(64),
     uploaded_by UUID NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+    scan_status VARCHAR(20) NOT NULL DEFAULT 'PENDING_SCAN'
+        CHECK (scan_status IN ('PENDING_SCAN','CLEAN','INFECTED','SCAN_FAILED')),
+    scanned_at TIMESTAMPTZ,
+    scanner_name VARCHAR(120),
+    scanner_version VARCHAR(80),
+    scan_result_code VARCHAR(80),
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     CONSTRAINT uq_document_version_number UNIQUE(document_id,version_number),
     CONSTRAINT uq_document_version_id_document UNIQUE(id,document_id)
