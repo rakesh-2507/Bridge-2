@@ -484,6 +484,8 @@ CREATE TABLE project_documents (
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     deleted_at TIMESTAMPTZ,
+    deleted_by UUID REFERENCES users(id) ON DELETE RESTRICT,
+    deletion_reason TEXT,
     CONSTRAINT fk_project_document_folder
         FOREIGN KEY (project_id,project_folder_id)
         REFERENCES project_folders(project_id,id) ON DELETE RESTRICT,
@@ -492,6 +494,8 @@ CREATE TABLE project_documents (
 );
 CREATE INDEX ix_project_documents_folder_time
     ON project_documents(project_folder_id,created_at DESC) WHERE deleted_at IS NULL;
+CREATE INDEX ix_project_documents_soft_delete_cleanup
+    ON project_documents(deleted_at) WHERE deleted_at IS NOT NULL;
 
 CREATE TABLE document_versions (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -510,6 +514,7 @@ CREATE TABLE document_versions (
     scanner_name VARCHAR(120),
     scanner_version VARCHAR(80),
     scan_result_code VARCHAR(80),
+    storage_deleted_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     CONSTRAINT uq_document_version_number UNIQUE(document_id,version_number),
     CONSTRAINT uq_document_version_id_document UNIQUE(id,document_id)
@@ -747,3 +752,7 @@ COMMIT;
 -- 14. Upload total bytes and per-file size limits must be validated before storage writes;
 --     each item outcome is committed independently to support partial success.
 -- 15. Protect append-only history tables from UPDATE/DELETE through DB privileges or triggers.
+-- 16. Soft-deleted document bytes are retained for 90 days from deleted_at (D-043),
+--     then removed by an idempotent cleanup job only when no live version references the object.
+--     Keep document/version metadata and audit/uploader history; document_versions.storage_deleted_at
+--     records physical byte cleanup. Quarantine evidence has a separate retention policy.
