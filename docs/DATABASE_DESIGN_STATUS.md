@@ -10,13 +10,15 @@ Reviewed areas:
 - Projects and Coordinator assignments
 - Project membership and work-role assignments
 
+Phase 1 has been reviewed and approved.
+
 ## Phase 2 — Project execution
 
 Design areas drafted:
 - Unified project folder hierarchy
 - Direct folder assignments and Key Persons
 - Template and project schedules
-- Dependencies and schedule history
+- Finish-to-Start dependencies and schedule history
 - Delay requests
 - Current folder progress and progress history
 - Duration-weighted project progress
@@ -27,9 +29,15 @@ Design areas drafted:
 - Member leave and rejoin requests
 - Dashboard and reporting queries
 
-## Key progress calculation
+## Progress calculation rules
 
-Use official leaf folders only, to avoid counting both a parent and its descendants.
+- Key Persons manually update percentages only for folders they are the exact direct Key Person of.
+- Official leaf-folder progress is the source input for aggregation.
+- Parent folder progress is calculated automatically from its official descendant leaf folders; it is not manually editable.
+- Member-created folders are excluded.
+- Project progress uses official leaf folders only, so parent and child work is never counted twice.
+- Each official leaf folder is weighted by its baseline duration in calendar days captured at project activation.
+- Baseline weights remain unchanged when schedules are extended, delayed or paused/resumed.
 
 For each official leaf folder:
 
@@ -40,12 +48,20 @@ Project progress:
 
 `sum(completion_percentage * baseline_duration_days) / sum(baseline_duration_days)`
 
-Round the result to the nearest whole percentage. Do not change baseline weights when schedules are extended or paused/resumed.
+Round the result to the nearest whole percentage.
+
+## Scheduling rules
+
+- Initial release supports Finish-to-Start (FS) dependencies only.
+- A successor folder starts after all of its predecessor folders finish, applying any configured calendar-day lag.
+- All calendar days count; schedule start and end dates are inclusive.
+- A folder with no predecessor starts on the project start date, subject to its parent schedule boundaries.
+- The project end date is calculated from the latest end date among official template-generated folders.
 
 ## Required next reviews
 
 1. Consolidate Phase 1 and Phase 2 into one ER model.
-2. Resolve open design items in DECISION_LOG.md.
+2. Finalize remaining policy decisions in DECISION_LOG.md.
 3. Produce a complete data dictionary with types, nullability, constraints and indexes.
 4. Produce API request/response contracts.
 5. Review the schema and API contracts before coding.
