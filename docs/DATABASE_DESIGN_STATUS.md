@@ -76,7 +76,7 @@ Initial configurable upload limits:
 - Keep limits configurable so deployment settings can change them without a schema redesign.
 - Retry/idempotency keys and the exact response contract remain to be finalized.
 
-## Required next reviews
+## Project reopening rules\n\n- A Coordinator can reopen a completed or cancelled project as an immediate audited action; no separate Admin approval is required.\n- The Coordinator selects the official folders to reopen, supplies a mandatory reason and sets/reviews revised dates.\n- Record one reopening operation and its selected folder-level changes, including previous progress and schedule values, in project lifecycle/audit history.\n- Reopening is not a pending approval request workflow.\n\n## Required next reviews
 
 1. Consolidate Phase 1 and Phase 2 into one ER model.
 2. Finalize remaining policy decisions in DECISION_LOG.md.
