@@ -84,6 +84,10 @@ Each module owns its schemas, service logic, API routes and persistence concerns
 - Use soft deletion where business history must remain available.
 - Never cascade-delete member-owned content without an explicit authorized process.
 
+- INFECTED bytes remain isolated for 30 days from detection, then are permanently deleted by an internal cleanup process; scan metadata and audit history remain (D-044).
+- PENDING_SCAN remains quarantined until resolved. SCAN_FAILED remains quarantined and is retried operationally; the infected-file retention timer does not apply unless a later scan reports INFECTED.
+- Soft-deleted document bytes follow the separate 90-day retention rule (D-043).
+
 ## Implementation gate
 
 Do not begin feature implementation until the core database design, data dictionary and API contracts have been reviewed. The first implementation milestone is authentication and user/RBAC foundation, followed by templates and project setup.
