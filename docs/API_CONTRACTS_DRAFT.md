@@ -423,7 +423,11 @@ These are backend scheduled jobs/domain events, not browser-triggered endpoints:
 - When all official template folders reach 100%, notify the Coordinator that the project is ready for review. The project remains ACTIVE until the Coordinator explicitly confirms completion.
 - Notification generation must be idempotent per event/target/recipient so job retries do not create duplicate notifications.
 - Notification records are persisted for each recipient. All list, count, mark-read and mark-all-read operations are scoped to the authenticated user.
-- In-app notification panel is required. Email delivery is not part of the confirmed first-release contract.
+- Release 1 delivers notifications in-app only. Email delivery is explicitly out of scope for Release 1.
+- The notification panel, unread count, mark-one-read and mark-all-read operations are recipient-scoped to the authenticated user.
+- Notifications are generated from committed business events and persisted; creation must be idempotent per event, target and recipient.
+- A notification click returns/opens only a reference; the destination API must independently recheck current authorization.
+- Do not expose email notification preferences, email delivery jobs or email-specific API fields in Release 1.
 
 ### 16.6 Audit event requirements
 
