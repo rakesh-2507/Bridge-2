@@ -638,6 +638,9 @@ CREATE INDEX ix_notifications_recipient_time
 -- D-047: retain notification rows for one year from created_at, then remove expired
 -- rows through an idempotent scheduled cleanup job. Cleanup must not touch audit or
 -- project/business history. Use bounded batches; no additional retention column is needed.
+-- D-048: do not delete notification rows when project membership is removed or revoked.
+-- Former members retain their own notification history until the D-047 retention cleanup.
+-- Notification references are never authorization grants; target APIs re-check access.
 
 CREATE TABLE project_status_history (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
