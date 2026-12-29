@@ -522,7 +522,7 @@ Do not return internal storage keys, password hashes, token secrets, stack trace
 
 ## Malware scanning integration — D-040, D-044 and D-045
 
-- No scanner product/provider is selected for Release 1 (D-045). ClamAV is not included or required unless separately approved.
+- No scanner product/provider is selected for Release 1 (D-045).
 - Upload endpoints store bytes in private quarantine and return the per-version scan state (normally `PENDING_SCAN`). A quarantined version is not downloadable or previewable.
 - The selected scanner will be invoked only through an internal scanner worker/adapter. The browser, project member, Coordinator and Admin cannot call a public endpoint to mark a file CLEAN or provide a scan result.
 - The trusted internal result handler must validate the version and scan attempt, persist `scan_status`, `scanned_at`, `scanner_name`, `scanner_version` and `scan_result_code`, and atomically promote a newly CLEAN version when appropriate.
