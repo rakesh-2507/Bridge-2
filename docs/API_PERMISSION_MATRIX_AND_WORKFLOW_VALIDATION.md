@@ -333,10 +333,10 @@ The API test suite must include at least:
 
 ## 9. Remaining decisions (do not silently assume)
 
-- Coordinator/Admin exceptional file move, rename, restore and delete permissions.
+- Exact list of explicit Admin exceptional repair operations and restore workflow; Coordinator has no content-ownership override.
 - Exact initial file-type allowlist and content sniffing policy.
 - Whether email notification delivery is in release one (in-app is confirmed).
-- Folder soft-delete behavior when descendants or documents exist, and restore policy.
+- Restore workflow and retention period; confirmed folder deletion is creator-only and allowed only when empty (no active child folders or documents).
 - Cancellation allowed from DRAFT or ON_HOLD, and whether members can request cancellation.
 - Coordinator access to audit logs is recommended for assigned projects; confirm if desired.
 - Exact upload item retry contract and idempotency retention.
@@ -350,4 +350,18 @@ This matrix and checklist are the authorization/workflow review baseline, not im
 2. Update API_CONTRACTS_DRAFT.md with missing operations and exact request/response models.
 3. Generate OpenAPI schemas and endpoint tests from the approved contracts.
 4. Only then implement FastAPI routes and React permission-aware screens.
+
+
+
+## 11. Approved file and folder ownership rules
+
+The initial-release policy is approved and is defined in `FILE_AND_FOLDER_MANAGEMENT_POLICY_DRAFT.md`:
+- Creator may rename their own member-created folder/document within writable scope.
+- Creator may soft-delete their own member-created folder only when it has no active documents or child folders. No cascading deletion.
+- Original document uploader may soft-delete their own document subject to lifecycle, schedule and retention checks.
+- A later version uploader does not become document owner.
+- Coordinator project-management access does not override content ownership.
+- Admin exceptional repair must use explicit, reason-required, audited operations; no silent bypass.
+- Folder/document move is deferred from the initial release.
+- Restore workflow and retention details remain deferred; do not expose a generic restore permission before they are specified.
 
