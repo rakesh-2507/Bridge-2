@@ -45,14 +45,14 @@ This file records decisions confirmed during requirements and design discussions
 | D-038 | Notifications | Release 1 delivers in-app notifications only through each user's recipient-scoped notification panel; email delivery is out of scope for Release 1. | Confirmed |
 | D-039 | Delay requests | At most one PENDING delay request per folder. After rejection, the Key Person may submit a new request while the folder remains overdue. Every submission is a new immutable history row; prior requests and decisions are retained. Approval records revised dates and re-evaluates access. A later overdue occurrence may create another request. | Confirmed |
 | D-040 | Malware scanning | Every uploaded file and every new document version is quarantined until malware scanning reports CLEAN. Infected files are rejected; scanner failures/unavailability remain quarantined. Downloads are allowed only for CLEAN versions. A new version becomes current only after it passes scanning; the previous clean current version remains current until then. | Confirmed |
-| D-041 | File type allowlist | Release 1 allows PDF, DOC, DOCX, TXT, XLS, XLSX, CSV, PPT, PPTX, JPG, JPEG, PNG, GIF, WEBP and ZIP. Executables, scripts, macro-enabled Office formats, disk images and unknown formats are blocked. Backend validates both extension and actual content/MIME signature. | Confirmed |
+| D-041 | File type allowlist | Release 1 allows PDF, DOC, DOCX, TXT, XLS, XLSX, CSV, PPT, PPTX, JPG, JPEG, PNG, GIF, WEBP and ZIP. Executables, scripts, macro-enabled Office formats, disk images and unknown formats are blocked. Backend validates both extension and actual content/MIME signature. | Confirmed |\n| D-042 | File storage | Release 1 stores file bytes on the application server's local filesystem, outside PostgreSQL. Storage access is private and uses opaque generated keys. Storage operations are isolated behind a replaceable storage service so a future provider (such as S3-compatible storage) can be adopted without changing document APIs or business logic. | Confirmed |
 
 ## Open design items
 
 - Finalize Phase 2 schema and constraints.
 - Define exact Admin exceptional repair endpoint scope and restore workflow.
 - Define notification event catalogue, delivery/idempotency keys and retention policy for in-app notifications.
-- Finalize file storage provider.
+- Select the deployment's local storage directory, disk capacity/backup strategy and permissions before production.
 - Define per-file upload validation, retry/idempotency and batch response contract.
 
 - Complete the data dictionary and API contracts.
