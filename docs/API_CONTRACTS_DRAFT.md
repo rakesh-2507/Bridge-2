@@ -324,11 +324,11 @@ The backend allowlist is PDF, DOC, DOCX, TXT, XLS, XLSX, CSV, PPT, PPTX, JPG, JP
 - Soft deletion immediately hides the document from ordinary listings/downloads and records `deleted_at`, `deleted_by` and the deletion reason.
 - Retain the document's stored version bytes for 90 days from `deleted_at`; after that, an internal scheduled cleanup permanently deletes eligible bytes after confirming no live version references the storage object.
 - Keep document/version metadata, original uploader and per-version uploader attribution, and audit history after byte deletion. Record physical cleanup completion per version; never expose local filesystem paths or storage keys.
-- The 90-day grace period does not itself expose a restore endpoint; restore remains deferred pending a separate permission/workflow decision.
+- Admin may restore a soft-deleted document only within the 90-day window, while its parent folder/project remain valid and required stored bytes are still available (D-046). The restore request requires a reason and creates an immutable audit record.
 - Coordinator project-management authority does not override content ownership.
 - Admin exceptional repair is not a general bypass. Any approved repair action must use an explicit Admin endpoint, require a reason and write immutable before/after audit data.
 - Folder/document move is excluded from the initial release.
-- Restore is not a normal member or Coordinator operation. Its initial-release endpoint and retention behavior remain deferred until explicitly specified.
+- `POST /admin/documents/{document_id}/restore` is Admin-only. It requires `{ "reason": "..." }`, validates the 90-day window, existing/restorable parent folder and project, and availability of the required stored version bytes, then restores the document and writes an audit record transactionally. Project Members and Coordinators receive 403; folder restore is not supported in Release 1. A file whose bytes have been permanently purged cannot be restored.
 
 ## 11. Notifications
 
@@ -372,12 +372,12 @@ Project ON_HOLD is read-only for members; Coordinator/Admin retain management ac
 ## 14. Open contract decisions
 
 - Access/refresh token strategy and session revocation implementation.
-- Exact list of Admin exceptional repair actions and restore workflow.
+- Exact list of Admin exceptional repair actions beyond the approved Admin-only document restore (D-046).
 - Exact allowed file extensions/MIME types.
 - Upload retry endpoint semantics for failed items after a partial-success batch.
 - Define notification event catalogue, deduplication-key format and retention/cleanup policy; email is excluded from Release 1.
 - Whether Coordinator can read project audit logs or only Admin.
-- Restore workflow and permissions; the 90-day soft-delete byte-retention period is confirmed (D-043).
+- Folder restore remains excluded from Release 1; Admin-only document restore is confirmed by D-046.
 - Whether to return 404 or 403 for inaccessible resources (recommend 404 to avoid resource enumeration).
 
 ## 15. Next review
