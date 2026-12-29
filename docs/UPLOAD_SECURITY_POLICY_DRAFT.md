@@ -22,7 +22,7 @@ Excluded by default: executable files, scripts, macro-enabled Office formats (in
 - Validate detected MIME type against the allowed type for that extension.
 - Enforce the approved 100 MiB per-file, 500 MiB per-batch and 20-file limits on the backend.
 - Reject path traversal, null-byte and malformed filenames; store generated object keys rather than user-supplied paths.
-- Generate storage object keys independently of the original filename.
+- Generate opaque storage keys independently of the original filename; the key must not expose a physical path. Release 1 stores bytes on the application server's private local filesystem through the storage service adapter, not in a public static directory.
 - Keep the original filename only as display metadata after safe normalization.
 - Do not execute, render inline or automatically extract uploaded content on the API server.
 - Do not automatically extract ZIP archives in the initial release.
@@ -32,7 +32,7 @@ Excluded by default: executable files, scripts, macro-enabled Office formats (in
 - INFECTED files are rejected, retained only as isolated quarantine evidence according to the configured security/retention policy, and the uploader is notified. They must never be released to project members.
 - Scanner errors, timeouts or unavailability fail closed: retain the file in quarantine with SCAN_FAILED (or retry-pending operational state); never treat an unknown result as CLEAN. Retry scanning operationally without requiring the user to upload again. Notify the uploader if the file cannot be scanned and remains unavailable.
 - Store scan status, scan completion timestamp, scanner identifier/version and a safe result code for each immutable document version. Do not store raw scanner output or expose internal quarantine/storage keys through APIs.
-- Never expose internal object-storage keys in API responses.
+- Never expose internal storage keys or local filesystem paths in API responses. Only authorized download endpoints may stream CLEAN content.
 
 ## 3. Upload outcome behavior
 
