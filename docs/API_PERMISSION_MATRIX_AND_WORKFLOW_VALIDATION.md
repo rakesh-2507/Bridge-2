@@ -144,7 +144,7 @@ A folder parent assignment grants inherited browse/work access to descendants wh
 | GET | /projects/{id}/schedule | Yes | Assigned project | Member project | Member project | Authorized schedule view |
 | GET | /folders/{id}/schedule | Yes | Assigned project | Authorized folder | Authorized folder | Scope check |
 | PUT | /projects/{id}/schedule | Admin oversight; mutation not assumed | Assigned project | No | No | Validate parent bounds, FS graph and end date |
-| POST | /folders/{id}/delay-requests | No | No | Exact folder Key Person | No | Key Person may submit while overdue-locked |
+| POST | /folders/{id}/delay-requests | No | No | Exact folder Key Person | No | Key Person may submit while overdue-locked; one pending request per folder; after rejection a new request is allowed while still overdue |
 | GET | /projects/{id}/delay-requests | Yes | Assigned project | Own submitted requests | Own submitted requests | Do not expose unrelated private requests |
 | POST | /delay-requests/{id}/approve | No by default | Assigned project | No | No | Revised dates and decision recorded |
 | POST | /delay-requests/{id}/reject | No by default | Assigned project | No | No | Review note; folder remains locked |
@@ -366,6 +366,15 @@ The initial-release policy is approved and is defined in `FILE_AND_FOLDER_MANAGE
 - Restore workflow and retention details remain deferred; do not expose a generic restore permission before they are specified.
 
 
-## 12. Confirmed notification channel scope
+## 12. Confirmed delay-request resubmission rules
+
+- At most one PENDING delay request exists per folder, enforced by a partial unique database index.
+- A second submission while a request is pending is rejected with 409 `DELAY_REQUEST_ALREADY_PENDING`.
+- After rejection, the exact folder Key Person may submit a new request if the folder remains overdue-locked.
+- Each submission creates a new request row; previous requests, review notes and decisions remain immutable history.
+- Approval requires valid revised dates and transactionally updates schedule history, dependent dates, parent bounds and project end date before access is re-evaluated.
+- A later overdue occurrence after an approved revision may generate another new request.
+
+## 13. Confirmed notification channel scope
 
 Release 1 is in-app only. Notification panel/list/count/read operations are scoped to the authenticated recipient. Email delivery, email preferences, notification preference endpoints and email jobs are excluded. Notifications are mandatory workflow events and use a unique server-generated deduplication key per logical event/target/recipient. Destination authorization is checked again when the user follows a notification.
