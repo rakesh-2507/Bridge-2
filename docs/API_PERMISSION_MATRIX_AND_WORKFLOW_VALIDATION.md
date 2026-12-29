@@ -173,7 +173,7 @@ Parent progress is derived from official descendant leaves; project progress cou
 | GET | /documents/{id}/download | Yes | Assigned project | Authorized document | Authorized document | Stream through authorized storage service |
 | GET | /documents/{id}/versions/{version_id}/download | Yes | Assigned project | Authorized document | Authorized document | Version must belong to document |
 | DELETE | /documents/{id} | Admin override unresolved | Coordinator override unresolved | Original uploader, if eligible | Original uploader, if eligible | Soft delete; never delete another member's content |
-| POST | /documents/{id}/restore | Admin override unresolved | Coordinator override unresolved | No default | No default | Restore policy not yet approved |
+| POST | /admin/documents/{id}/restore | Admin only | No | No | No | Admin-only; within 90-day retention, valid parent/project and stored bytes, mandatory reason and audit (D-046) |
 | GET | /folders/{id}/comments | Yes | Assigned project | Authorized folder | Authorized folder | Read comments in visible scope |
 | POST | /folders/{id}/comments | No | If writable management action | If writable | If writable | Block during hold/closed/locked states |
 
@@ -333,10 +333,10 @@ The API test suite must include at least:
 
 ## 9. Remaining decisions (do not silently assume)
 
-- Exact list of explicit Admin exceptional repair operations and restore workflow; Coordinator has no content-ownership override.
+- Exact list of Admin exceptional repair operations beyond the approved Admin-only document restore (D-046); Coordinator has no content-ownership override.
 - Exact initial file-type allowlist and content sniffing policy.
 - Define notification event catalogue, retention and operational cleanup policy; Release 1 is confirmed in-app only.
-- Restore workflow and retention period; confirmed folder deletion is creator-only and allowed only when empty (no active child folders or documents).
+- Folder restore is excluded from Release 1. Admin-only document restore is approved within the 90-day retention window, subject to valid parent/project and available bytes, mandatory reason and audit (D-046).
 - Cancellation allowed from DRAFT or ON_HOLD, and whether members can request cancellation.
 - Coordinator access to audit logs is recommended for assigned projects; confirm if desired.
 - Exact upload item retry contract and idempotency retention.
@@ -364,16 +364,17 @@ The initial-release policy is approved and is defined in `FILE_AND_FOLDER_MANAGE
 - Admin exceptional repair must use explicit, reason-required, audited operations; no silent bypass.
 - Folder/document move is deferred from the initial release.
 - Soft-deleted document version bytes are retained for 90 days from `deleted_at`, then physically deleted by an internal cleanup process after checking for live references (D-043). Metadata, uploader attribution and audit history remain.
-- The 90-day retention period does not grant restore permission; restore workflow and permissions remain deferred. Do not expose a generic restore endpoint before they are specified.
+- The 90-day retention period is also the approved document-restore eligibility window for Admin only (D-046). Do not expose member, Coordinator or folder restore endpoints.
 
 
-## 12. Soft-delete retention workflow (D-043)
+## 12. Soft-delete retention and restore workflow (D-043, D-046)
 
 - Soft deletion immediately removes a document from ordinary listings and download access.
 - Retain all stored version bytes for 90 days from the document's `deleted_at` timestamp.
 - An internal, idempotent cleanup job permanently deletes eligible version bytes after 90 days and only when no active/live document version references the storage object.
 - Preserve document/version metadata, original uploader and version uploader attribution, and audit history after byte deletion.
 - Record per-version physical cleanup using `storage_deleted_at`; cleanup failures are retried and do not silently mark bytes as deleted.
+- Admin may restore a document only within 90 days of `deleted_at`, when the parent folder/project remain valid and required bytes are still present. Require a reason and immutable audit record. Project Members and Coordinators cannot restore; folders cannot be restored in Release 1.
 - Quarantined malware evidence has a separate retention policy.
 
 ## 13. Confirmed delay-request resubmission rules
