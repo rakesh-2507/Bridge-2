@@ -61,6 +61,6 @@ This file records decisions confirmed during requirements and design discussions
 - Define notification event catalogue, delivery/idempotency keys and retention policy for in-app notifications.
 - Select the deployment's local storage directory, disk capacity/backup strategy and permissions before production.
 - Define per-file upload validation, retry/idempotency and batch response contract.
-- Select a malware-scanning provider only when implementation planning evaluates operational effort, deployment complexity, update burden, performance and cost. ClamAV is not selected or required.
+- Select a malware-scanning provider only when implementation planning evaluates operational effort, deployment complexity, update burden, performance and cost.
 
 - Complete the data dictionary and API contracts.
