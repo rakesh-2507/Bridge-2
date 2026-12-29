@@ -190,8 +190,8 @@ Member addition only selects existing active organization users. Rejoin creates 
 | GET | /projects/{project_id}/folders/tree | Read authorized folder tree | Authorized project user |
 | GET | /folders/{folder_id} | Folder details and effective access summary | Authorized folder user |
 | POST | /folders/{folder_id}/children | Create member-created child folder | Member with create access and schedule permission |
-| PATCH | /folders/{folder_id} | Rename/update allowed folder metadata | Authorized creator/Coordinator according to policy |
-| DELETE | /folders/{folder_id} | Soft-delete eligible member-created folder | Creator, subject to content checks |
+| PATCH | /folders/{folder_id}/name | Rename an eligible member-created folder | Creator only; folder must be writable |
+| POST | /folders/{folder_id}/delete | Soft-delete an empty member-created folder; no cascading deletion | Creator only; must contain no active documents or child folders |
 | GET | /folders/{folder_id}/assignments | Direct assignments and Key Person | Coordinator/Admin |
 | PUT | /folders/{folder_id}/assignments | Replace/update direct assignees | Coordinator |
 | PUT | /folders/{folder_id}/key-person | Select Key Person from active direct assignees | Coordinator |
@@ -245,8 +245,8 @@ The API rejects progress updates for member-created folders, non-leaf official f
 | POST | /documents/{document_id}/versions | Upload new version | Member with upload access |
 | GET | /documents/{document_id}/download | Download current version | Authorized user |
 | GET | /documents/{document_id}/versions/{version_id}/download | Download historical version | Authorized user |
-| DELETE | /documents/{document_id} | Soft-delete own eligible upload | Original uploader, subject to policy |
-| POST | /documents/{document_id}/restore | Restore eligible soft-deleted document | Authorized role, policy pending |
+| POST | /documents/{document_id}/delete | Soft-delete own eligible document | Original uploader only; writable state and retention checks apply |
+
 | POST | /upload-batches/{batch_id}/items/{item_id}/retry | Retry one failed upload item without repeating successful items | Original uploader/member with current upload access |
 | GET | /folders/{folder_id}/comments | List folder comments | Authorized folder user |
 | POST | /folders/{folder_id}/comments | Add comment | Authorized user when project/folder is writable |
@@ -295,6 +295,18 @@ Partial-success response example:
 
 A retry with the same idempotency key returns existing outcomes and must not duplicate successful documents. A retry strategy for only failed items will be defined with the final upload contract; it must retain references to the original batch/item results. Exact file allowlist remains a policy decision.
 
+
+### 10.1 Approved ownership and deletion rules
+
+- A member may rename only a member-created folder they created, while the project and folder are writable. Template-generated folders cannot be renamed through member endpoints.
+- A member may soft-delete only a member-created folder they created, and only when it has no active child folders and no active documents. Deletion never cascades.
+- The original document uploader may soft-delete that document while the project/folder is writable and no retention/workflow restriction blocks it. A later version uploader does not gain document ownership.
+- Soft deletion preserves all document versions, uploader identity and audit history; physical object cleanup is a separate retention process.
+- Coordinator project-management authority does not override content ownership.
+- Admin exceptional repair is not a general bypass. Any approved repair action must use an explicit Admin endpoint, require a reason and write immutable before/after audit data.
+- Folder/document move is excluded from the initial release.
+- Restore is not a normal member or Coordinator operation. Its initial-release endpoint and retention behavior remain deferred until explicitly specified.
+
 ## 11. Notifications
 
 | Method | Endpoint | Purpose | Access |
@@ -336,12 +348,12 @@ Project ON_HOLD is read-only for members; Coordinator/Admin retain management ac
 ## 14. Open contract decisions
 
 - Access/refresh token strategy and session revocation implementation.
-- Exact Coordinator/Admin file move/rename/restore/delete authority.
+- Exact list of Admin exceptional repair actions and restore workflow.
 - Exact allowed file extensions/MIME types.
 - Upload retry endpoint semantics for failed items after a partial-success batch.
 - Whether email notification endpoints/preferences are included in release one.
 - Whether Coordinator can read project audit logs or only Admin.
-- Final folder soft-delete/restore behavior.
+- Restore workflow and retention period; folder soft-delete eligibility is confirmed.
 - Whether to return 404 or 403 for inaccessible resources (recommend 404 to avoid resource enumeration).
 
 ## 15. Next review
