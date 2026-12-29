@@ -309,16 +309,17 @@ A retry with the same idempotency key returns existing outcomes and must not dup
 
 ## 11. Notifications
 
+Release 1 notification events are mandatory in-app messages. There are no user preference endpoints, email endpoints or email delivery jobs. The notification record includes a unique server-generated deduplication key so repeated event processing cannot create duplicate recipient notifications.
+
 | Method | Endpoint | Purpose | Access |
 |---|---|---|---|
 | GET | /notifications | Current user's notifications, paginated | Authenticated |
 | GET | /notifications/unread-count | Current user's unread count | Authenticated |
 | PATCH | /notifications/{notification_id}/read | Mark own notification read | Recipient only |
 | POST | /notifications/mark-all-read | Mark all own notifications read | Authenticated |
-| GET | /notification-preferences | Read supported in-app event preferences, if enabled | Authenticated |
-| PUT | /notification-preferences | Update supported in-app event preferences, if enabled | Authenticated |
 
-Every query is scoped to the authenticated recipient. A notification click is only a navigation hint; the destination resource is re-authorized normally. In-app notifications are required; email delivery remains outside the confirmed first-release scope.
+
+Every query is scoped to the authenticated recipient. A notification click is only a navigation hint; the destination resource is re-authorized normally. Release 1 is in-app only. Notifications are mandatory workflow events; there are no notification preference endpoints or email endpoints in Release 1. Each notification has a server-generated deduplication key.
 
 ## 12. Reports and audit
 
@@ -351,7 +352,7 @@ Project ON_HOLD is read-only for members; Coordinator/Admin retain management ac
 - Exact list of Admin exceptional repair actions and restore workflow.
 - Exact allowed file extensions/MIME types.
 - Upload retry endpoint semantics for failed items after a partial-success batch.
-- Whether email notification endpoints/preferences are included in release one.
+- Define notification event catalogue, deduplication-key format and retention/cleanup policy; email is excluded from Release 1.
 - Whether Coordinator can read project audit logs or only Admin.
 - Restore workflow and retention period; folder soft-delete eligibility is confirmed.
 - Whether to return 404 or 403 for inaccessible resources (recommend 404 to avoid resource enumeration).
