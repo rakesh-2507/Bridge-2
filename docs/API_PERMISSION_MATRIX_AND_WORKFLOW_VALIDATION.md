@@ -187,8 +187,7 @@ The original uploader remains recorded permanently. Each document version has it
 | GET | /notifications/unread-count | Own only | Own only | Own only | Own only | Recipient-scoped count |
 | PATCH | /notifications/{id}/read | Own only | Own only | Own only | Own only | Must be recipient |
 | POST | /notifications/mark-all-read | Own only | Own only | Own only | Own only | Only current user's notifications |
-| GET | /notification-preferences | Own only | Own only | Own only | Own only | Email remains out of confirmed initial scope |
-| PUT | /notification-preferences | Own only | Own only | Own only | Own only | Only supported channels/event settings |
+
 | GET | /projects/{id}/reports/progress | Yes | Assigned project | No by default | No by default | Management report |
 | GET | /projects/{id}/reports/schedule | Yes | Assigned project | No by default | No by default | Management report |
 | GET | /projects/{id}/reports/assignments | Yes | Assigned project | No by default | No by default | Management report |
@@ -335,7 +334,7 @@ The API test suite must include at least:
 
 - Exact list of Admin exceptional repair operations beyond the approved Admin-only document restore (D-046); Coordinator has no content-ownership override.
 - Exact initial file-type allowlist and content sniffing policy.
-- Define notification event catalogue, retention and operational cleanup policy; Release 1 is confirmed in-app only.
+- Finalize cleanup cadence, batch size and monitoring for the confirmed one-year notification retention policy (D-047); Release 1 is confirmed in-app only.
 - Folder restore is excluded from Release 1. Admin-only document restore is approved within the 90-day retention window, subject to valid parent/project and available bytes, mandatory reason and audit (D-046).
 - Cancellation allowed from DRAFT or ON_HOLD, and whether members can request cancellation.
 - Coordinator access to audit logs is recommended for assigned projects; confirm if desired.
@@ -388,7 +387,7 @@ The initial-release policy is approved and is defined in `FILE_AND_FOLDER_MANAGE
 
 ## 13. Confirmed notification channel scope
 
-Release 1 is in-app only. Notification panel/list/count/read operations are scoped to the authenticated recipient. Email delivery, email preferences, notification preference endpoints and email jobs are excluded. Notifications are mandatory workflow events and use a unique server-generated deduplication key per logical event/target/recipient. Destination authorization is checked again when the user follows a notification.
+Release 1 is in-app only. Notification panel/list/count/read operations are scoped to the authenticated recipient. Email delivery, email preferences, notification preference endpoints and email jobs are excluded. Notifications are mandatory workflow events and use a unique server-generated deduplication key per logical event/target/recipient. Destination authorization is checked again when the user follows a notification. Notification rows are retained for one year from `created_at` and then removed by an idempotent cleanup job (D-047); audit logs and project/business history are not affected.
 \n\n## 14. Confirmed mandatory malware scanning — D-040\n\n- Every uploaded file and every new document version is quarantined and starts in `PENDING_SCAN`.\n- Only versions in `CLEAN` state can be downloaded or previewed. Scan status must be checked server-side on every download; possession of a document/version ID or URL never bypasses it.\n- A new version does not replace a document's current version until it is `CLEAN`; the prior CLEAN current version remains available. A first version is unavailable until it becomes CLEAN.\n- `INFECTED` versions are rejected, never promoted, and the uploader is notified. `SCAN_FAILED`/scanner unavailability remains quarantined and is retried operationally; unknown scan outcomes are never treated as clean.\n- Scan-state changes and current-version promotion are transactional and audited. The scanner callback/worker is an internal trusted operation, not a public member endpoint.\n- Upload permission does not grant permission to download a quarantined version. Admin/Coordinator permissions do not bypass malware clearance.\n
 
 ## 15. Malware scanner provider — deferred (D-045)
