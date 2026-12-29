@@ -76,7 +76,50 @@ Initial configurable upload limits:
 - Keep limits configurable so deployment settings can change them without a schema redesign.
 - Retry/idempotency keys and the exact response contract remain to be finalized.
 
-## Overdue folder and delay rules\n\n- If an official folder is below 100% after its planned end date, member work access is locked.\n- The Key Person may still submit a delay explanation while the folder is locked.\n- The Coordinator reviews and approves or rejects the delay request.\n- On approval, the Coordinator sets revised dates; access is restored only when assignment, project lifecycle and schedule rules permit it.\n- On rejection, the folder remains locked. Schedule decisions and access lock/unlock events are retained in history.\n\n## Project reopening rules\n\n- A Coordinator can reopen a completed or cancelled project as an immediate audited action; no separate Admin approval is required.\n- The Coordinator selects the official folders to reopen, supplies a mandatory reason and sets/reviews revised dates.\n- Record one reopening operation and its selected folder-level changes, including previous progress and schedule values, in project lifecycle/audit history.\n- Reopening is not a pending approval request workflow.\n\n## Notifications in the website\n\n- Each user has a notification panel in the website.\n- The panel displays only notifications addressed to the signed-in user.\n- Notifications are persisted in the database and retain read/unread state, including read timestamp.\n- The UI can show unread count and allow a user to open a notification's related project, folder or request when applicable.\n- In-app notifications are the initial required channel. Email delivery remains a separate scope decision and is not assumed.\n\n## Consolidated PostgreSQL data dictionary\n\nA consolidated data dictionary draft is available at [POSTGRESQL_DATA_DICTIONARY_DRAFT.md](POSTGRESQL_DATA_DICTIONARY_DRAFT.md). It covers identity/RBAC, templates, projects, membership, folder hierarchy and assignments, scheduling, progress, documents and batch uploads, notifications, lifecycle, reopening, audit, constraints, indexes and transaction boundaries. It remains a review draft; do not generate migrations until open policy items and the full schema are approved.\n\n## Logical ERD\n\nThe logical entity relationship diagrams are now documented in [ERD.md](ERD.md), grouped into identity/RBAC, templates, projects/membership, folder assignments/scheduling/progress, documents/uploads, and notifications/lifecycle/audit. The ERD also records cross-project and cross-template integrity requirements and unresolved policy decisions. It is a review draft, not approved DDL.\n\n## PostgreSQL DDL draft\n\nAn ordered initial schema draft is available at [sql/001_initial_schema_draft.sql](sql/001_initial_schema_draft.sql). It defines core tables, foreign keys, composite project-scope relationships, partial unique indexes, checks, indexes and seed system roles. It is explicitly review-only; cycle detection, activation validation, authorization, template immutability and other cross-row rules remain application/trigger responsibilities. Do not execute it as a production migration before review.\n\n## DDL structural review\n\nThe first-pass DDL review and remaining validation checklist are documented in [DDL_REVIEW.md](DDL_REVIEW.md). The SQL draft has been strengthened with composite same-template/project foreign keys, official-folder scope, same-folder document/upload constraints, and additional uniqueness checks. It remains unexecuted against PostgreSQL and is not approved for production use.\n\n## API contracts draft\n\nThe first API contract draft is available at [API_CONTRACTS_DRAFT.md](API_CONTRACTS_DRAFT.md). It maps authentication, users/RBAC, templates, projects, membership, folders, assignments, schedules, progress, uploads, documents, notifications, reports and audit endpoints to the database model. It includes proposed response envelopes, pagination, upload partial-success behavior and cross-cutting authorization rules. It remains a review draft.\n\n## Required next reviews
+## Overdue folder and delay rules
+
+- If an official folder is below 100% after its planned end date, member work access is locked.
+- The Key Person may still submit a delay explanation while the folder is locked.
+- The Coordinator reviews and approves or rejects the delay request.
+- On approval, the Coordinator sets revised dates; access is restored only when assignment, project lifecycle and schedule rules permit it.
+- On rejection, the folder remains locked. Schedule decisions and access lock/unlock events are retained in history.
+
+## Project reopening rules
+
+- A Coordinator can reopen a completed or cancelled project as an immediate audited action; no separate Admin approval is required.
+- The Coordinator selects the official folders to reopen, supplies a mandatory reason and sets/reviews revised dates.
+- Record one reopening operation and its selected folder-level changes, including previous progress and schedule values, in project lifecycle/audit history.
+- Reopening is not a pending approval request workflow.
+
+## Notifications in the website
+
+- Each user has a notification panel in the website.
+- The panel displays only notifications addressed to the signed-in user.
+- Notifications are persisted in the database and retain read/unread state, including read timestamp.
+- The UI can show unread count and allow a user to open a notification's related project, folder or request when applicable.
+- In-app notifications are the initial required channel. Email delivery remains a separate scope decision and is not assumed.
+
+## Consolidated PostgreSQL data dictionary
+
+A consolidated data dictionary draft is available at [POSTGRESQL_DATA_DICTIONARY_DRAFT.md](POSTGRESQL_DATA_DICTIONARY_DRAFT.md). It covers identity/RBAC, templates, projects, membership, folder hierarchy and assignments, scheduling, progress, documents and batch uploads, notifications, lifecycle, reopening, audit, constraints, indexes and transaction boundaries. It remains a review draft; do not generate migrations until open policy items and the full schema are approved.
+
+## Logical ERD
+
+The logical entity relationship diagrams are now documented in [ERD.md](ERD.md), grouped into identity/RBAC, templates, projects/membership, folder assignments/scheduling/progress, documents/uploads, and notifications/lifecycle/audit. The ERD also records cross-project and cross-template integrity requirements and unresolved policy decisions. It is a review draft, not approved DDL.
+
+## PostgreSQL DDL draft
+
+An ordered initial schema draft is available at [sql/001_initial_schema_draft.sql](sql/001_initial_schema_draft.sql). It defines core tables, foreign keys, composite project-scope relationships, partial unique indexes, checks, indexes and seed system roles. It is explicitly review-only; cycle detection, activation validation, authorization, template immutability and other cross-row rules remain application/trigger responsibilities. Do not execute it as a production migration before review.
+
+## DDL structural review
+
+The first-pass DDL review and remaining validation checklist are documented in [DDL_REVIEW.md](DDL_REVIEW.md). The SQL draft has been strengthened with composite same-template/project foreign keys, official-folder scope, same-folder document/upload constraints, and additional uniqueness checks. It remains unexecuted against PostgreSQL and is not approved for production use.
+
+## API contracts draft
+
+The first API contract draft is available at [API_CONTRACTS_DRAFT.md](API_CONTRACTS_DRAFT.md). It maps authentication, users/RBAC, templates, projects, membership, folders, assignments, schedules, progress, uploads, documents, notifications, reports and audit endpoints to the database model. It includes proposed response envelopes, pagination, upload partial-success behavior and cross-cutting authorization rules. It remains a review draft.
+
+## Required next reviews
 
 1. Consolidate Phase 1 and Phase 2 into one ER model.
 2. Finalize remaining policy decisions in DECISION_LOG.md.
@@ -115,4 +158,8 @@ Release 1 notification delivery is confirmed as in-app only (D-038). The API and
 ## Delay request resubmission — confirmed (D-039)
 
 A folder may have at most one PENDING delay request. A pending request blocks another submission (409). After rejection, the exact folder Key Person may submit a new request while the folder remains overdue; each submission is a separate history row and prior decisions are preserved. Approval records revised dates and schedule history transactionally, recalculates dependencies/parent/project dates and re-evaluates access. A later overdue occurrence may create another request.
-\n\n## Mandatory malware scanning — confirmed (D-040)\n\nEvery upload and every new document version enters quarantine with `PENDING_SCAN`. Only a `CLEAN` version is downloadable. A new version becomes current only after a clean result; the prior clean current version remains current while scanning. `INFECTED` versions are rejected and the uploader is notified. Scanner failures or unavailability remain quarantined and fail closed; operational retries do not require re-upload. The data dictionary, SQL draft, upload security policy, API contract and permission validation now include per-version scan status and this lifecycle. Scanner/provider selection and quarantine retention remain operational policy items.\n
+
+
+## Mandatory malware scanning — confirmed (D-040)
+
+Every upload and every new document version enters quarantine with `PENDING_SCAN`. Only a `CLEAN` version is downloadable. A new version becomes current only after a clean result; the prior clean current version remains current while scanning. `INFECTED` versions are rejected and the uploader is notified. Scanner failures or unavailability remain quarantined and fail closed; operational retries do not require re-upload. The data dictionary, SQL draft, upload security policy, API contract and permission validation now include per-version scan status and this lifecycle. Scanner/provider selection and quarantine retention remain operational policy items.
