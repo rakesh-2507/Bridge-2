@@ -75,9 +75,10 @@ Proposed behavior:
 - A parent folder cannot be soft-deleted while it contains active descendants or active documents.
 - Restore is permitted only if the parent exists, the target path is valid, no name conflict exists and project/folder state permits restoration.
 - Restore does not reactivate old membership, assignments or permissions.
-- Physical object deletion is a separate retention/cleanup process after a configurable retention period and only when no live document version references the object.
-
-The retention period and legal/organizational retention requirements remain unresolved; do not hard-code a number yet.
+- Soft-deleted document file bytes are retained for **90 days from `deleted_at`**. After that period, an automated cleanup process permanently deletes eligible stored bytes.
+- Cleanup must verify that no active/live document version references the storage object before deleting it; cleanup is idempotent and records its outcome for operational audit.
+- Document records, version metadata, original uploader/version uploader attribution and audit history remain in PostgreSQL after physical byte deletion.
+- The 90-day period is the storage grace period; it does not itself approve or expose a restore endpoint. Restore workflow and permissions remain separately deferred.
 
 ## 6. Exceptional administrative operations
 
@@ -123,7 +124,7 @@ All write endpoints recheck active user, project membership/Coordinator scope, d
 
 ## 9. Deferred decisions (not included unless separately approved)
 
-- Exact retention period before physical storage cleanup.
+- Restore workflow details and whether controlled restore is included in the initial release.
 - Whether folder/document move is added after the initial release; it is deferred from the initial release.
 - Restore workflow details and whether Admin-only controlled restore is included in the initial release. Until specified, restore is not exposed as a normal user operation.
 - Exact repair actions available to Admin, with each action implemented as an explicit audited endpoint.
