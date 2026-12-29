@@ -538,11 +538,14 @@ CREATE INDEX ix_folder_comments_time ON project_folder_comments(project_folder_i
 CREATE TABLE document_activity_logs (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     document_id UUID NOT NULL REFERENCES project_documents(id) ON DELETE RESTRICT,
-    document_version_id UUID REFERENCES document_versions(id) ON DELETE RESTRICT,
+    document_version_id UUID,
     actor_user_id UUID REFERENCES users(id) ON DELETE RESTRICT,
     action VARCHAR(30) NOT NULL,
     details JSONB NOT NULL DEFAULT '{}'::jsonb,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT fk_document_activity_version_same_document
+        FOREIGN KEY (document_version_id,document_id)
+        REFERENCES document_versions(id,document_id) ON DELETE RESTRICT
 );
 CREATE INDEX ix_document_activity_time ON document_activity_logs(document_id,created_at);
 
@@ -691,6 +694,8 @@ CREATE TABLE project_member_requests (
         (status='WITHDRAWN' AND withdrawn_at IS NOT NULL)
     )
 );
+CREATE UNIQUE INDEX uq_pending_member_request_type
+    ON project_member_requests(project_member_id,request_type) WHERE status='PENDING';
 CREATE INDEX ix_member_requests_member_status ON project_member_requests(project_member_id,status);
 
 CREATE TABLE audit_logs (
