@@ -72,6 +72,15 @@ Progress rules:
 - project_documents 1—many project_folder_comments (optional document reference)
 - project_documents 1—many document_activity_logs
 
+Document rules:
+- Any authorized member with upload access may upload multiple files to a folder in one batch.
+- Each newly uploaded file has its own project_documents row and initial document_versions row.
+- A revision to an existing document creates another immutable document_versions row.
+- project_documents.uploaded_by records the original document uploader; document_versions.uploaded_by records the uploader of each version.
+- A batch upload does not combine separate files into one document record.
+- Each file must pass folder authorization, schedule, file type and size validation.
+- Original uploader and version history remain preserved when a member leaves or is removed.
+
 ## Lifecycle, notifications and audit
 
 - projects 1—many project_status_history
@@ -95,7 +104,8 @@ Progress rules:
 9. Project progress aggregation must not count both a parent and its descendants.
 10. Schedule dependency graph must be acyclic; only FS dependency type is valid in the initial release.
 11. Document ownership and historical versions must survive member removal and soft deletion.
-12. Project generation and progress update operations must be transaction-safe and idempotent where applicable.
+12. A batch upload creates independent document records per file; it must not merge file ownership or version histories.
+13. Project generation and progress update operations must be transaction-safe and idempotent where applicable.
 
 ## Open decisions before migration generation
 
@@ -103,3 +113,4 @@ Progress rules:
 - Whether a reopening operation needs a PENDING record or can be recorded as an immediate audited action.
 - Whether folder delay requests can be resubmitted after rejection and how multiple requests are versioned.
 - Exact semantics for paused remaining calendar days and inclusive dates.
+- Batch upload partial-failure behavior, file count and size limits, and retry/idempotency rules.
