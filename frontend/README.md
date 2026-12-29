@@ -1,15 +1,12 @@
-# Frontend
+# Bridge 2.0 Frontend
 
-React + TypeScript frontend workspace.
+React 18 + TypeScript + Vite application shell.
 
-Planned modules:
-- authentication
-- application layouts and routing
-- admin user and role management
-- project templates and folder builder
-- project creation and setup checklist
-- Coordinator project workspace
-- folder browser and document management
-- progress, schedules, notifications and reports
+## Local setup
 
-Implementation starts after the initial API contracts are reviewed.
+1. Install Node.js 20+.
+2. Run npm install from this directory.
+3. Start the development server with npm run dev.
+4. Open http://localhost:5173.
+
+The responsive workspace shell and navigation are in place. Feature pages remain placeholders until their authenticated API modules are implemented. The displayed local-development identity is not an authenticated user.
