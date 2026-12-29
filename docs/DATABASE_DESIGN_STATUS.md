@@ -22,7 +22,7 @@ Design areas drafted:
 - Delay requests
 - Current folder progress and progress history
 - Duration-weighted project progress
-- Document metadata and versions
+- Document metadata, multi-file uploads and versions
 - Folder comments and document activity
 - Notifications and preferences
 - Audit and project lifecycle history
@@ -57,6 +57,16 @@ Round the result to the nearest whole percentage.
 - All calendar days count; schedule start and end dates are inclusive.
 - A folder with no predecessor starts on the project start date, subject to its parent schedule boundaries.
 - The project end date is calculated from the latest end date among official template-generated folders.
+
+## Document upload and versioning rules
+
+- Any authorized project member with upload access to a folder may upload multiple files in one batch.
+- The same authorization and schedule checks apply to every file in the batch.
+- Uploading a new file creates its own document record and initial version record.
+- Uploading a revision to an existing document creates a new immutable version; it does not overwrite prior file bytes.
+- The original document uploader remains the document owner/uploader of record.
+- Every version separately records the member who uploaded that version.
+- Multi-file batch failure behavior, file count/size limits and upload retry semantics remain to be finalized.
 
 ## Required next reviews
 
