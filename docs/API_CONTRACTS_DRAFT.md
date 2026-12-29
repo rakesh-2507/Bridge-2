@@ -342,7 +342,7 @@ Release 1 notification events are mandatory in-app messages. There are no user p
 | POST | /notifications/mark-all-read | Mark all own notifications read | Authenticated |
 
 
-Every query is scoped to the authenticated recipient. A notification click is only a navigation hint; the destination resource is re-authorized normally. Release 1 is in-app only. Notifications are mandatory workflow events; there are no notification preference endpoints or email endpoints in Release 1. Each notification has a server-generated deduplication key.
+Every query is scoped to the authenticated recipient. A notification click is only a navigation hint; the destination resource is re-authorized normally. Release 1 is in-app only. Notifications are mandatory workflow events; there are no notification preference endpoints or email endpoints in Release 1. Each notification has a server-generated deduplication key. Notification records are retained for one year from `created_at`, after which an internal cleanup job deletes expired notification rows (D-047). This does not affect audit or project activity history.
 
 ## 12. Reports and audit
 
@@ -375,7 +375,7 @@ Project ON_HOLD is read-only for members; Coordinator/Admin retain management ac
 - Exact list of Admin exceptional repair actions beyond the approved Admin-only document restore (D-046).
 - Exact allowed file extensions/MIME types.
 - Upload retry endpoint semantics for failed items after a partial-success batch.
-- Define notification event catalogue, deduplication-key format and retention/cleanup policy; email is excluded from Release 1.
+- Define notification event catalogue and deduplication-key format; one-year retention is confirmed by D-047. Finalize only the cleanup job's cadence, batch size and monitoring; email is excluded from Release 1.
 - Whether Coordinator can read project audit logs or only Admin.
 - Folder restore remains excluded from Release 1; Admin-only document restore is confirmed by D-046.
 - Whether to return 404 or 403 for inaccessible resources (recommend 404 to avoid resource enumeration).
