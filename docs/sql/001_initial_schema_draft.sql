@@ -487,7 +487,8 @@ CREATE TABLE project_documents (
     CONSTRAINT fk_project_document_folder
         FOREIGN KEY (project_id,project_folder_id)
         REFERENCES project_folders(project_id,id) ON DELETE RESTRICT,
-    CONSTRAINT uq_document_project_id UNIQUE(project_id,id)
+    CONSTRAINT uq_document_project_id UNIQUE(project_id,id),
+    CONSTRAINT uq_document_project_folder UNIQUE(id,project_id,project_folder_id)
 );
 CREATE INDEX ix_project_documents_folder_time
     ON project_documents(project_folder_id,created_at DESC) WHERE deleted_at IS NULL;
@@ -528,9 +529,9 @@ CREATE TABLE project_folder_comments (
     CONSTRAINT fk_comment_folder
         FOREIGN KEY (project_id,project_folder_id)
         REFERENCES project_folders(project_id,id) ON DELETE RESTRICT,
-    CONSTRAINT fk_comment_document_same_project
-        FOREIGN KEY (project_id,document_id)
-        REFERENCES project_documents(project_id,id) ON DELETE RESTRICT
+    CONSTRAINT fk_comment_document_same_folder
+        FOREIGN KEY (document_id,project_id,project_folder_id)
+        REFERENCES project_documents(id,project_id,project_folder_id) ON DELETE RESTRICT
 );
 CREATE INDEX ix_folder_comments_time ON project_folder_comments(project_folder_id,created_at);
 
@@ -560,23 +561,32 @@ CREATE TABLE upload_batches (
     CONSTRAINT fk_upload_batch_folder
         FOREIGN KEY (project_id,project_folder_id)
         REFERENCES project_folders(project_id,id) ON DELETE RESTRICT,
-    CONSTRAINT uq_upload_batch_idempotency UNIQUE(uploaded_by,idempotency_key)
+    CONSTRAINT uq_upload_batch_idempotency UNIQUE(uploaded_by,idempotency_key),
+    CONSTRAINT uq_upload_batch_target UNIQUE(id,project_id,project_folder_id)
 );
 CREATE INDEX ix_upload_batches_folder_time ON upload_batches(project_folder_id,created_at DESC);
 
 CREATE TABLE upload_batch_items (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    batch_id UUID NOT NULL REFERENCES upload_batches(id) ON DELETE RESTRICT,
+    batch_id UUID NOT NULL,
+    project_id UUID NOT NULL,
+    project_folder_id UUID NOT NULL,
     input_index INTEGER NOT NULL CHECK (input_index >= 0),
     original_filename VARCHAR(255) NOT NULL,
     file_size_bytes BIGINT NOT NULL CHECK (file_size_bytes > 0 AND file_size_bytes <= 104857600),
     status VARCHAR(20) NOT NULL DEFAULT 'PENDING'
         CHECK (status IN ('PENDING','SUCCEEDED','FAILED')),
-    project_document_id UUID REFERENCES project_documents(id) ON DELETE RESTRICT,
+    project_document_id UUID,
     error_code VARCHAR(80),
     error_message TEXT,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     CONSTRAINT uq_upload_batch_input UNIQUE(batch_id,input_index),
+    CONSTRAINT fk_upload_item_batch_target
+        FOREIGN KEY (batch_id,project_id,project_folder_id)
+        REFERENCES upload_batches(id,project_id,project_folder_id) ON DELETE RESTRICT,
+    CONSTRAINT fk_upload_item_document_same_target
+        FOREIGN KEY (project_document_id,project_id,project_folder_id)
+        REFERENCES project_documents(id,project_id,project_folder_id) ON DELETE RESTRICT,
     CONSTRAINT ck_upload_item_result CHECK (
         (status='SUCCEEDED' AND project_document_id IS NOT NULL AND error_code IS NULL) OR
         (status='FAILED' AND project_document_id IS NULL AND error_code IS NOT NULL) OR
