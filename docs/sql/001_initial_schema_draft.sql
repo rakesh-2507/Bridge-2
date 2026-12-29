@@ -101,17 +101,18 @@ CREATE TABLE template_work_roles (
 
 CREATE TABLE template_folder_role_requirements (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    template_version_id UUID NOT NULL,
     template_folder_id UUID NOT NULL,
     template_work_role_id UUID NOT NULL,
     is_required BOOLEAN NOT NULL DEFAULT TRUE,
-    CONSTRAINT fk_requirement_folder FOREIGN KEY (template_folder_id)
-        REFERENCES template_folders(id) ON DELETE RESTRICT,
-    CONSTRAINT fk_requirement_role FOREIGN KEY (template_work_role_id)
-        REFERENCES template_work_roles(id) ON DELETE RESTRICT,
+    CONSTRAINT fk_requirement_folder_same_version
+        FOREIGN KEY (template_version_id,template_folder_id)
+        REFERENCES template_folders(template_version_id,id) ON DELETE RESTRICT,
+    CONSTRAINT fk_requirement_role_same_version
+        FOREIGN KEY (template_version_id,template_work_role_id)
+        REFERENCES template_work_roles(template_version_id,id) ON DELETE RESTRICT,
     CONSTRAINT uq_folder_role_requirement UNIQUE (template_folder_id,template_work_role_id)
 );
--- Same-template-version consistency is checked by the template editing service
--- (or a constraint trigger); ordinary independent FKs cannot express it.
 
 CREATE TABLE template_folder_schedules (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -123,11 +124,18 @@ CREATE TABLE template_folder_schedules (
 
 CREATE TABLE template_folder_dependencies (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    predecessor_folder_id UUID NOT NULL REFERENCES template_folders(id) ON DELETE RESTRICT,
-    successor_folder_id UUID NOT NULL REFERENCES template_folders(id) ON DELETE RESTRICT,
+    template_version_id UUID NOT NULL,
+    predecessor_folder_id UUID NOT NULL,
+    successor_folder_id UUID NOT NULL,
     dependency_type VARCHAR(2) NOT NULL DEFAULT 'FS' CHECK (dependency_type = 'FS'),
     lag_days INTEGER NOT NULL DEFAULT 0 CHECK (lag_days >= 0),
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT fk_template_dependency_predecessor_same_version
+        FOREIGN KEY (template_version_id,predecessor_folder_id)
+        REFERENCES template_folders(template_version_id,id) ON DELETE RESTRICT,
+    CONSTRAINT fk_template_dependency_successor_same_version
+        FOREIGN KEY (template_version_id,successor_folder_id)
+        REFERENCES template_folders(template_version_id,id) ON DELETE RESTRICT,
     CONSTRAINT ck_template_dependency_not_self CHECK (predecessor_folder_id <> successor_folder_id),
     CONSTRAINT uq_template_dependency UNIQUE (predecessor_folder_id,successor_folder_id)
 );
@@ -190,12 +198,23 @@ CREATE INDEX ix_project_members_user_status ON project_members(user_id,status);
 
 CREATE TABLE project_role_assignments (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    project_member_id UUID NOT NULL REFERENCES project_members(id) ON DELETE RESTRICT,
-    template_work_role_id UUID NOT NULL REFERENCES template_work_roles(id) ON DELETE RESTRICT,
+    project_id UUID NOT NULL,
+    template_version_id UUID NOT NULL,
+    project_member_id UUID NOT NULL,
+    template_work_role_id UUID NOT NULL,
     assigned_by UUID REFERENCES users(id) ON DELETE RESTRICT,
     assigned_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     ended_at TIMESTAMPTZ,
     status VARCHAR(20) NOT NULL CHECK (status IN ('ACTIVE','ENDED')),
+    CONSTRAINT fk_project_role_member_same_project
+        FOREIGN KEY (project_id,project_member_id)
+        REFERENCES project_members(project_id,id) ON DELETE RESTRICT,
+    CONSTRAINT fk_project_role_project_template
+        FOREIGN KEY (project_id,template_version_id)
+        REFERENCES projects(id,template_version_id) ON DELETE RESTRICT,
+    CONSTRAINT fk_project_role_same_template_version
+        FOREIGN KEY (template_version_id,template_work_role_id)
+        REFERENCES template_work_roles(template_version_id,id) ON DELETE RESTRICT,
     CONSTRAINT ck_project_role_assignment_dates CHECK (
         (status='ACTIVE' AND ended_at IS NULL) OR (status='ENDED' AND ended_at IS NOT NULL)
     )
@@ -225,6 +244,7 @@ CREATE TABLE project_folders (
         FOREIGN KEY (project_id,template_version_id)
         REFERENCES projects(id,template_version_id) ON DELETE RESTRICT,
     CONSTRAINT uq_project_folder_project_id UNIQUE (project_id,id),
+    CONSTRAINT uq_project_folder_project_id_source UNIQUE (project_id,id,folder_source),
     CONSTRAINT fk_project_folder_parent_same_project
         FOREIGN KEY (project_id,parent_folder_id)
         REFERENCES project_folders(project_id,id) ON DELETE RESTRICT,
@@ -292,6 +312,7 @@ CREATE TABLE folder_schedules (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     project_id UUID NOT NULL,
     project_folder_id UUID NOT NULL,
+    folder_source VARCHAR(20) NOT NULL DEFAULT 'TEMPLATE' CHECK (folder_source='TEMPLATE'),
     planned_start_date DATE NOT NULL,
     planned_end_date DATE NOT NULL,
     duration_days INTEGER NOT NULL CHECK (duration_days > 0),
@@ -306,6 +327,9 @@ CREATE TABLE folder_schedules (
     CONSTRAINT fk_folder_schedule_folder
         FOREIGN KEY (project_id,project_folder_id)
         REFERENCES project_folders(project_id,id) ON DELETE RESTRICT,
+    CONSTRAINT fk_folder_schedule_official_source
+        FOREIGN KEY (project_id,project_folder_id,folder_source)
+        REFERENCES project_folders(project_id,id,folder_source) ON DELETE RESTRICT,
     CONSTRAINT ck_folder_schedule_date_span CHECK (planned_end_date >= planned_start_date),
     CONSTRAINT ck_folder_schedule_duration_span CHECK (
         planned_end_date = planned_start_date + (duration_days - 1)
@@ -381,6 +405,7 @@ CREATE TABLE project_schedule_pause_history (
     paused_by UUID NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
     resumed_by UUID REFERENCES users(id) ON DELETE RESTRICT,
     CONSTRAINT uq_project_pause_number UNIQUE(project_id,pause_number),
+    CONSTRAINT uq_project_pause_id UNIQUE(project_id,id),
     CONSTRAINT ck_project_pause_resume CHECK (
         (resumed_at IS NULL AND resumed_by IS NULL) OR
         (resumed_at IS NOT NULL AND resumed_by IS NOT NULL AND resumed_at >= pause_started_at)
@@ -391,7 +416,7 @@ CREATE UNIQUE INDEX uq_project_unclosed_pause
 
 CREATE TABLE folder_pause_snapshots (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    pause_history_id UUID NOT NULL REFERENCES project_schedule_pause_history(id) ON DELETE RESTRICT,
+    pause_history_id UUID NOT NULL,
     project_id UUID NOT NULL,
     project_folder_id UUID NOT NULL,
     remaining_calendar_days INTEGER NOT NULL CHECK (remaining_calendar_days >= 0),
@@ -400,6 +425,9 @@ CREATE TABLE folder_pause_snapshots (
     resumed_start_date DATE,
     resumed_end_date DATE,
     CONSTRAINT uq_pause_snapshot UNIQUE(pause_history_id,project_folder_id),
+    CONSTRAINT fk_pause_snapshot_same_project
+        FOREIGN KEY (project_id,pause_history_id)
+        REFERENCES project_schedule_pause_history(project_id,id) ON DELETE RESTRICT,
     CONSTRAINT fk_pause_snapshot_folder
         FOREIGN KEY (project_id,project_folder_id)
         REFERENCES project_folders(project_id,id) ON DELETE RESTRICT,
@@ -415,6 +443,7 @@ CREATE TABLE folder_progress (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     project_id UUID NOT NULL,
     project_folder_id UUID NOT NULL,
+    folder_source VARCHAR(20) NOT NULL DEFAULT 'TEMPLATE' CHECK (folder_source='TEMPLATE'),
     completion_percentage SMALLINT NOT NULL DEFAULT 0
         CHECK (completion_percentage BETWEEN 0 AND 100),
     progress_note TEXT,
@@ -423,7 +452,10 @@ CREATE TABLE folder_progress (
     CONSTRAINT uq_folder_progress_project_folder UNIQUE(project_id,project_folder_id),
     CONSTRAINT fk_folder_progress_folder
         FOREIGN KEY (project_id,project_folder_id)
-        REFERENCES project_folders(project_id,id) ON DELETE RESTRICT
+        REFERENCES project_folders(project_id,id) ON DELETE RESTRICT,
+    CONSTRAINT fk_folder_progress_official_source
+        FOREIGN KEY (project_id,project_folder_id,folder_source)
+        REFERENCES project_folders(project_id,id,folder_source) ON DELETE RESTRICT
 );
 CREATE INDEX ix_folder_progress_project ON folder_progress(project_id);
 
@@ -606,7 +638,8 @@ CREATE TABLE project_reopen_operations (
         CHECK (previous_project_status IN ('COMPLETED','CANCELLED')),
     new_project_status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE'
         CHECK (new_project_status='ACTIVE'),
-    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT uq_project_reopen_operation_project_id UNIQUE(project_id,id)
 );
 CREATE INDEX ix_project_reopen_operations_time ON project_reopen_operations(project_id,created_at);
 
@@ -622,6 +655,9 @@ CREATE TABLE project_reopen_folders (
     new_start_date DATE NOT NULL,
     new_end_date DATE NOT NULL,
     CONSTRAINT uq_reopen_folder UNIQUE(reopen_operation_id,project_folder_id),
+    CONSTRAINT fk_reopen_folder_operation_project
+        FOREIGN KEY (project_id,reopen_operation_id)
+        REFERENCES project_reopen_operations(project_id,id) ON DELETE RESTRICT,
     CONSTRAINT fk_reopen_folder_scope FOREIGN KEY(project_id,project_folder_id)
         REFERENCES project_folders(project_id,id) ON DELETE RESTRICT,
     CONSTRAINT ck_reopen_folder_dates CHECK(new_end_date >= new_start_date)
