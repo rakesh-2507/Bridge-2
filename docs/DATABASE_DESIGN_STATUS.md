@@ -153,7 +153,7 @@ Release 1 uses in-app notifications only. Each user sees only their own persiste
 
 ## In-app notification design
 
-Release 1 notification delivery is confirmed as in-app only (D-038). The API and SQL drafts now exclude notification preference endpoints/table and email delivery. A draft event catalogue is available at [NOTIFICATION_EVENT_CATALOGUE_DRAFT.md](NOTIFICATION_EVENT_CATALOGUE_DRAFT.md), covering recipient mapping, idempotency/deduplication, read APIs and event delivery reliability. Notification retention and cleanup policy remain open.
+Release 1 notification delivery is confirmed as in-app only (D-038). The API and SQL drafts now exclude notification preference endpoints/table and email delivery. A draft event catalogue is available at [NOTIFICATION_EVENT_CATALOGUE_DRAFT.md](NOTIFICATION_EVENT_CATALOGUE_DRAFT.md), covering recipient mapping, idempotency/deduplication, read APIs and event delivery reliability. Notification retention is confirmed at one year from `created_at` (D-047); only cleanup cadence, batch size and monitoring remain to be specified.
 
 ## Delay request resubmission — confirmed (D-039)
 
