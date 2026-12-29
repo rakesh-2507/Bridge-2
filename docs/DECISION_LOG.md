@@ -21,11 +21,11 @@ This file records decisions confirmed during requirements and design discussions
 | D-015 | Progress authority | Only the exact folder's Key Person updates official progress | Confirmed |
 | D-016 | Progress source | Manual percentage and note; never inferred from uploads | Confirmed |
 | D-017 | Project progress | Duration-weighted aggregate | Confirmed |
-| D-018 | Progress weight | Baseline duration captured at project activation | Design decision adopted |
+| D-018 | Progress weight | Baseline duration captured at project activation | Confirmed |
 | D-019 | Parent progress | Parent folder progress is calculated automatically from official descendant leaf folders; no manual parent percentage | Confirmed |
 | D-020 | Project aggregation | Official leaf folders counted once; parents excluded from project aggregate | Confirmed |
 | D-021 | Calendar | All calendar days count; start/end dates are inclusive | Confirmed |
-| D-022 | Dependencies | Finish-to-Start only for initial release | Proposed |
+| D-022 | Dependencies | Finish-to-Start (FS) only for initial release; successor starts after all predecessors finish, plus configured lag if any | Confirmed |
 | D-023 | Project end date | Calculated from latest official folder end date | Confirmed |
 | D-024 | Hold/resume | Unfinished schedules preserve remaining duration | Confirmed |
 | D-025 | Completion | Coordinator reviews and confirms; no automatic completion | Confirmed |
@@ -37,7 +37,6 @@ This file records decisions confirmed during requirements and design discussions
 ## Open design items
 
 - Finalize Phase 2 schema and constraints.
-- Confirm initial FS-only dependency scope.
 - Finalize Coordinator/Admin content override permissions.
 - Finalize notification delivery channels.
 - Finalize file storage provider and upload limits.
