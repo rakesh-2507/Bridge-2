@@ -36,12 +36,13 @@ This file records decisions confirmed during requirements and design discussions
 | D-030 | Multi-file upload | Any authorized member may upload multiple files in one batch to a folder where they have upload access | Confirmed |
 | D-031 | Document collaboration | Any authorized member with upload access may upload a new version of an existing document; original document uploader and each version uploader are preserved separately | Confirmed |
 | D-032 | Batch upload failures | Partial success: valid files are accepted; invalid files receive individual failure results and can be retried without re-uploading successful files | Confirmed |
+| D-033 | Upload limits | Initial configurable limits: 20 files per batch, 100 MB per file and 500 MB total per batch; backend enforces limits | Confirmed |
 
 ## Open design items
 
 - Finalize Phase 2 schema and constraints.
 - Finalize Coordinator/Admin content override permissions.
 - Finalize notification delivery channels.
-- Finalize file storage provider and upload limits.
+- Finalize file storage provider.
 - Define per-file upload validation, retry/idempotency and batch response contract.
 - Complete the data dictionary and API contracts.
