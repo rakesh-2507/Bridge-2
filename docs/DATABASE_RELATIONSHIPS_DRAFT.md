@@ -112,7 +112,7 @@ Document rules:
 ## Open decisions before migration generation
 
 - Exact Coordinator/Admin override rules for file operations.
-- Whether a reopening operation needs a PENDING record or can be recorded as an immediate audited action.
+- Reopening is an immediate Coordinator action, not an approval workflow; persist the operation and selected folder changes for history/audit.
 - Whether folder delay requests can be resubmitted after rejection and how multiple requests are versioned.
 - Exact semantics for paused remaining calendar days and inclusive dates.
 - Batch upload partial-failure behavior and initial limits (20 files, 100 MB per file, 500 MB per batch) are confirmed; retry/idempotency rules remain to be finalized.
