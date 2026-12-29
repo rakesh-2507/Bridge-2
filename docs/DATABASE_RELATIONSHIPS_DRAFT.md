@@ -78,7 +78,8 @@ Document rules:
 - A revision to an existing document creates another immutable document_versions row.
 - project_documents.uploaded_by records the original document uploader; document_versions.uploaded_by records the uploader of each version.
 - A batch upload does not combine separate files into one document record.
-- Each file must pass folder authorization, schedule, file type and size validation.
+- Every file is validated independently against folder authorization, schedule access, allowed file types, size and other upload constraints.
+- **Partial success:** successful files are committed independently; failed files return individual error results and can be retried without re-uploading successful files.
 - Original uploader and version history remain preserved when a member leaves or is removed.
 
 ## Lifecycle, notifications and audit
@@ -105,7 +106,8 @@ Document rules:
 10. Schedule dependency graph must be acyclic; only FS dependency type is valid in the initial release.
 11. Document ownership and historical versions must survive member removal and soft deletion.
 12. A batch upload creates independent document records per file; it must not merge file ownership or version histories.
-13. Project generation and progress update operations must be transaction-safe and idempotent where applicable.
+13. Every batch response must identify each input file and its outcome; failed files can be retried without repeating successful uploads.
+14. Project generation and progress update operations must be transaction-safe and idempotent where applicable.
 
 ## Open decisions before migration generation
 
@@ -113,4 +115,4 @@ Document rules:
 - Whether a reopening operation needs a PENDING record or can be recorded as an immediate audited action.
 - Whether folder delay requests can be resubmitted after rejection and how multiple requests are versioned.
 - Exact semantics for paused remaining calendar days and inclusive dates.
-- Batch upload partial-failure behavior, file count and size limits, and retry/idempotency rules.
+- Batch upload partial-failure behavior is confirmed; file count/size limits and retry/idempotency rules remain to be finalized.
