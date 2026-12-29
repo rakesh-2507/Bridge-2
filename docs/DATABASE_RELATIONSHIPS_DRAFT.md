@@ -45,12 +45,24 @@ Direct assignments are stored only on the folder to which the Coordinator assign
 - project_folders 1—many folder_delay_requests
 - projects 1—many project_schedule_pause_history
 
+Dependency rules:
+- Initial release supports Finish-to-Start (FS) dependencies only.
+- A successor starts after every predecessor has finished, plus any configured lag in calendar days.
+- A successor with multiple predecessors must wait for the latest applicable predecessor completion.
+- Dependency graphs must be acyclic.
+- A folder with no predecessor starts on the project start date, subject to parent schedule boundaries.
+
 ## Progress
 
 - project_folders 1—0/1 folder_progress
 - project_folders 1—many progress_history
 
-Official project progress is derived from official leaf folders only. Each leaf's weight is its baseline duration in calendar days captured at project activation.
+Progress rules:
+- Leaf-folder Key Persons submit official progress percentages and notes.
+- Parent folder progress is derived automatically from its official descendant leaf folders; no manual parent percentage is stored.
+- Official leaf folders are weighted by baseline duration in calendar days captured at project activation.
+- Parent folders are excluded from project-level aggregation to avoid double-counting.
+- Member-created folders are excluded from official progress calculations.
 
 ## Documents and collaboration
 
@@ -79,15 +91,14 @@ Official project progress is derived from official leaf folders only. Each leaf'
 5. A Key Person must be an active direct assignee of that exact official folder.
 6. At most one active Key Person per official folder is enforced with a partial unique index; activation service validates at least one.
 7. Only official template-generated folders have official schedules and progress.
-8. Project progress aggregation must not count both a parent and its descendants.
-9. Schedule dependency graph must be acyclic.
-10. Document ownership and historical versions must survive member removal and soft deletion.
-11. Project generation and progress update operations must be transaction-safe and idempotent where applicable.
+8. Parent progress is derived; official progress updates are accepted only from the exact folder's Key Person.
+9. Project progress aggregation must not count both a parent and its descendants.
+10. Schedule dependency graph must be acyclic; only FS dependency type is valid in the initial release.
+11. Document ownership and historical versions must survive member removal and soft deletion.
+12. Project generation and progress update operations must be transaction-safe and idempotent where applicable.
 
 ## Open decisions before migration generation
 
-- Whether parent folder progress is manually entered by its Key Person or derived from child folders.
-- Whether initial dependencies are FS-only.
 - Exact Coordinator/Admin override rules for file operations.
 - Whether a reopening operation needs a PENDING record or can be recorded as an immediate audited action.
 - Whether folder delay requests can be resubmitted after rejection and how multiple requests are versioned.
