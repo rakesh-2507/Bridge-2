@@ -7,7 +7,7 @@ A project and work management platform built around reusable project templates, 
 - Backend: Python, FastAPI
 - Database: PostgreSQL
 - Frontend: React, TypeScript
-- File storage: external/object storage; PostgreSQL stores metadata
+- File storage: private local filesystem for Release 1; PostgreSQL stores metadata
 
 ## Repository layout
 
@@ -29,6 +29,6 @@ docs/          Requirements, architecture, database design and API documentation
 
 ## Development status
 
-Requirements and initial database design are being consolidated. Implementation starts after the core schema and API contracts are reviewed.
+Requirements and initial design decisions are consolidated enough to begin implementation. Remaining contract details will be finalized alongside migrations, API schemas and automated tests.
 
 See [Project Overview](docs/PROJECT_OVERVIEW.md), [Architecture](docs/ARCHITECTURE.md), [Decision Log](docs/DECISION_LOG.md), and [Database Design Status](docs/DATABASE_DESIGN_STATUS.md).
