@@ -142,7 +142,7 @@ Created [FILE_AND_FOLDER_MANAGEMENT_POLICY_DRAFT.md](FILE_AND_FOLDER_MANAGEMENT_
 - Coordinator has no content-ownership override.
 - Admin exceptional repair requires explicit operations, a mandatory reason and immutable audit history.
 - Folder/document move is deferred from the initial release.
-- Restore workflow and physical storage retention period remain open.
+- Restore workflow and permissions remain open; soft-deleted document bytes are retained for 90 days from `deleted_at` (D-043), then physically deleted while metadata and audit history remain.
 - See [FILE_AND_FOLDER_MANAGEMENT_POLICY_DRAFT.md](FILE_AND_FOLDER_MANAGEMENT_POLICY_DRAFT.md).
 
 
@@ -173,3 +173,8 @@ Release 1 allows PDF, DOC, DOCX, TXT, XLS, XLSX, CSV, PPT, PPTX, JPG, JPEG, PNG,
 ## File storage — confirmed (D-042)
 
 Release 1 stores file bytes on the application server's private local filesystem, outside PostgreSQL. The storage service uses opaque provider-neutral keys and does not expose filesystem paths. A replaceable adapter allows a future S3-compatible or other storage provider without changing document APIs/business logic. Production deployment still needs a persistent storage path/volume, permissions, capacity monitoring and backup policy.
+
+
+## Soft-deleted document retention — confirmed (D-043)
+
+Soft-deleted document version bytes remain on the application's private local filesystem for 90 days from the document's `deleted_at` timestamp. An idempotent internal cleanup process then permanently deletes eligible bytes after checking that no live version references the storage object. Document/version metadata, original uploader and version-uploader attribution, and audit history remain in PostgreSQL. The 90-day grace period does not approve a restore endpoint; restore workflow/permissions remain separately open. Infected/quarantined upload evidence has a separate retention policy.
