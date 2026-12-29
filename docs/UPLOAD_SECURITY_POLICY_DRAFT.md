@@ -1,6 +1,6 @@
 # Bridge 2.0 — Upload Security Policy
 
-Status: Proposed initial-release policy. The extension allowlist is not yet confirmed.
+Status: Initial-release security policy. Malware scanning and quarantine behavior are confirmed (D-040); the extension allowlist is still proposed.
 
 ## 1. Proposed initial file allowlist
 
@@ -26,7 +26,7 @@ Excluded by default: executable files, scripts, macro-enabled Office formats (in
 - Keep the original filename only as display metadata after safe normalization.
 - Do not execute, render inline or automatically extract uploaded content on the API server.
 - Do not automatically extract ZIP archives in the initial release.
-- Apply malware scanning before making files available for download where the deployment supports it; define quarantine/failure behavior before production.
+- Malware scanning is mandatory for every uploaded file and every new document version. The file bytes and version metadata remain quarantined/unavailable until a scanner returns CLEAN.\n- Only a CLEAN version may be downloaded. The API must deny download and preview for PENDING_SCAN, INFECTED or SCAN_FAILED versions.\n- If a new version is uploaded, keep the prior CLEAN current version as the document's current downloadable version until the new version is CLEAN. Promote the new version to current atomically only after a CLEAN result. If no prior clean version exists, the document has no downloadable current version while scanning.\n- INFECTED files are rejected, retained only as isolated quarantine evidence according to the configured security/retention policy, and the uploader is notified. They must never be released to project members.\n- Scanner errors, timeouts or unavailability fail closed: retain the file in quarantine with SCAN_FAILED (or retry-pending operational state); never treat an unknown result as CLEAN. Retry scanning operationally without requiring the user to upload again. Notify the uploader if the file cannot be scanned and remains unavailable.\n- Store scan status, scan completion timestamp, scanner identifier/version and a safe result code for each immutable document version. Do not store raw scanner output or expose internal quarantine/storage keys through APIs.
 - Never expose internal object-storage keys in API responses.
 
 ## 3. Upload outcome behavior
