@@ -363,10 +363,20 @@ The initial-release policy is approved and is defined in `FILE_AND_FOLDER_MANAGE
 - Coordinator project-management access does not override content ownership.
 - Admin exceptional repair must use explicit, reason-required, audited operations; no silent bypass.
 - Folder/document move is deferred from the initial release.
-- Restore workflow and retention details remain deferred; do not expose a generic restore permission before they are specified.
+- Soft-deleted document version bytes are retained for 90 days from `deleted_at`, then physically deleted by an internal cleanup process after checking for live references (D-043). Metadata, uploader attribution and audit history remain.
+- The 90-day retention period does not grant restore permission; restore workflow and permissions remain deferred. Do not expose a generic restore endpoint before they are specified.
 
 
-## 12. Confirmed delay-request resubmission rules
+## 12. Soft-delete retention workflow (D-043)
+
+- Soft deletion immediately removes a document from ordinary listings and download access.
+- Retain all stored version bytes for 90 days from the document's `deleted_at` timestamp.
+- An internal, idempotent cleanup job permanently deletes eligible version bytes after 90 days and only when no active/live document version references the storage object.
+- Preserve document/version metadata, original uploader and version uploader attribution, and audit history after byte deletion.
+- Record per-version physical cleanup using `storage_deleted_at`; cleanup failures are retried and do not silently mark bytes as deleted.
+- Quarantined malware evidence has a separate retention policy.
+
+## 13. Confirmed delay-request resubmission rules
 
 - At most one PENDING delay request exists per folder, enforced by a partial unique database index.
 - A second submission while a request is pending is rejected with 409 `DELAY_REQUEST_ALREADY_PENDING`.
