@@ -2139,6 +2139,25 @@ def upload_document_version(
     db: Session = Depends(get_db),
 ) -> dict[str, object]:
     """Add an immutable quarantined version without replacing the current version."""
+    # Read the folder scope first, then acquire locks in the global
+    # Project -> Document order used by lifecycle and restore operations.
+    document = db.scalar(
+        select(Document).where(
+            Document.id == document_id,
+            Document.project_id == project_id,
+            Document.deleted_at.is_(None),
+        )
+    )
+    if document is None:
+        raise HTTPException(status_code=404, detail="Document not found")
+
+    _member_folder_access(db, project_id, document.folder_id, user)
+    project = _lock_project_for_member_write(db, project_id)
+    if project.status != "ACTIVE":
+        raise HTTPException(
+            status_code=409,
+            detail="Document versions can only be uploaded to active projects",
+        )
     document = db.scalar(
         select(Document)
         .where(
@@ -2147,19 +2166,11 @@ def upload_document_version(
             Document.deleted_at.is_(None),
         )
         .with_for_update()
+        .execution_options(populate_existing=True)
     )
     if document is None:
         raise HTTPException(status_code=404, detail="Document not found")
 
-    project, _member, _folder = _member_folder_access(
-        db, project_id, document.folder_id, user
-    )
-    project = _lock_project_for_member_write(db, project_id)
-    if project.status != "ACTIVE":
-        raise HTTPException(
-            status_code=409,
-            detail="Document versions can only be uploaded to active projects",
-        )
     _ensure_folder_not_overdue(db, project.id, document.folder_id)
 
     try:
@@ -2259,6 +2270,24 @@ def rename_document(
     db: Session = Depends(get_db),
 ) -> dict[str, str]:
     """Rename a document created by the active member within their writable folder scope."""
+    # Read the folder scope first, then acquire locks in the global
+    # Project -> Document order used by lifecycle and restore operations.
+    document = db.scalar(
+        select(Document).where(
+            Document.id == document_id,
+            Document.project_id == project_id,
+            Document.deleted_at.is_(None),
+        )
+    )
+    if document is None:
+        raise HTTPException(status_code=404, detail="Document not found")
+
+    _member_folder_access(db, project_id, document.folder_id, user)
+    project = _lock_project_for_member_write(db, project_id)
+    if project.status != "ACTIVE":
+        raise HTTPException(
+            status_code=409, detail="Documents can only be renamed in active projects"
+        )
     document = db.scalar(
         select(Document)
         .where(
@@ -2267,18 +2296,11 @@ def rename_document(
             Document.deleted_at.is_(None),
         )
         .with_for_update()
+        .execution_options(populate_existing=True)
     )
     if document is None:
         raise HTTPException(status_code=404, detail="Document not found")
 
-    project, _member, _folder = _member_folder_access(
-        db, project_id, document.folder_id, user
-    )
-    project = _lock_project_for_member_write(db, project_id)
-    if project.status != "ACTIVE":
-        raise HTTPException(
-            status_code=409, detail="Documents can only be renamed in active projects"
-        )
     _ensure_folder_not_overdue(db, project.id, document.folder_id)
     if document.original_uploader_id != user.id:
         raise HTTPException(status_code=404, detail="Document not found")
@@ -2309,6 +2331,24 @@ def soft_delete_document(
     db: Session = Depends(get_db),
 ) -> dict[str, str]:
     """Soft-delete a member's own document without removing bytes or version history."""
+    # Read the folder scope first, then acquire locks in the global
+    # Project -> Document order used by lifecycle and restore operations.
+    document = db.scalar(
+        select(Document).where(
+            Document.id == document_id,
+            Document.project_id == project_id,
+            Document.deleted_at.is_(None),
+        )
+    )
+    if document is None:
+        raise HTTPException(status_code=404, detail="Document not found")
+
+    _member_folder_access(db, project_id, document.folder_id, user)
+    project = _lock_project_for_member_write(db, project_id)
+    if project.status != "ACTIVE":
+        raise HTTPException(
+            status_code=409, detail="Documents can only be deleted in active projects"
+        )
     document = db.scalar(
         select(Document)
         .where(
@@ -2317,18 +2357,11 @@ def soft_delete_document(
             Document.deleted_at.is_(None),
         )
         .with_for_update()
+        .execution_options(populate_existing=True)
     )
     if document is None:
         raise HTTPException(status_code=404, detail="Document not found")
 
-    project, _member, _folder = _member_folder_access(
-        db, project_id, document.folder_id, user
-    )
-    project = _lock_project_for_member_write(db, project_id)
-    if project.status != "ACTIVE":
-        raise HTTPException(
-            status_code=409, detail="Documents can only be deleted in active projects"
-        )
     _ensure_folder_not_overdue(db, project.id, document.folder_id)
     if document.original_uploader_id != user.id:
         raise HTTPException(status_code=404, detail="Document not found")
