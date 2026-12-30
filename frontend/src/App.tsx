@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import type { FormEvent } from "react";
 import { NavLink, Route, Routes, useLocation } from "react-router-dom";
 import { apiBaseUrl, getProjects, login, logout, refreshSession, type Project, type User } from "./api";
 
@@ -16,7 +17,7 @@ function LoginScreen({ onLogin }: { onLogin: (email: string, password: string) =
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
-  async function submit(event: React.FormEvent<HTMLFormElement>) {
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError("");
     setBusy(true);
