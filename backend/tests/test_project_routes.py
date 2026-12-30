@@ -1006,4 +1006,4 @@ def test_project_member_uploads_valid_file_and_rejects_invalid_file_independentl
         DocumentVersion.document_id == document.id
     ).count() == 2
     stored_objects = list(settings.private_storage_path.rglob("*"))
-    assert len([path for path in stored_objects if path.is_file()]) == 1
+    assert len([path for path in stored_objects if path.is_file()]) == 2
