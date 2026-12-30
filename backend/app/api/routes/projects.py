@@ -1804,6 +1804,7 @@ def approve_folder_delay_request(
                 queue.append(successor.project_folder_id)
             processed_edges += 1
             if processed_edges > len(dependencies) * max(1, len(schedules)):
+                db.rollback()
                 raise HTTPException(status_code=409, detail="Schedule dependencies contain a cycle")
 
     parent_id = folder.parent_folder_id
@@ -1838,6 +1839,7 @@ def approve_folder_delay_request(
             continue
         earliest_start = predecessor.planned_end_date + timedelta(days=dependency.lag_days + 1)
         if successor.planned_start_date < earliest_start:
+            db.rollback()
             raise HTTPException(
                 status_code=409,
                 detail="Revised dates would violate a Finish-to-Start dependency",
