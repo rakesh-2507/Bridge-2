@@ -2,7 +2,7 @@
 
 from collections import defaultdict, deque
 from datetime import date, timedelta
-from typing import Iterable
+from collections.abc import Iterable
 
 
 def calculate_fs_schedule(
