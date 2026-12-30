@@ -42,8 +42,13 @@ def upgrade() -> None:
             name="ck_folder_delay_request_explanation",
         ),
         sa.CheckConstraint(
-            "(status = 'PENDING' AND decided_by IS NULL AND decided_at IS NULL) OR "
-            "(status IN ('APPROVED','REJECTED') AND decided_by IS NOT NULL AND decided_at IS NOT NULL)",
+            "(status = 'PENDING' AND decided_by IS NULL AND decided_at IS NULL "
+            "AND revised_start_date IS NULL AND revised_end_date IS NULL) OR "
+            "(status = 'APPROVED' AND decided_by IS NOT NULL AND decided_at IS NOT NULL "
+            "AND revised_start_date IS NOT NULL AND revised_end_date IS NOT NULL) OR "
+            "(status = 'REJECTED' AND decided_by IS NOT NULL AND decided_at IS NOT NULL "
+            "AND revised_start_date IS NULL AND revised_end_date IS NULL "
+            "AND decision_note IS NOT NULL AND length(trim(decision_note)) > 0)",
             name="ck_folder_delay_request_decision",
         ),
         sa.CheckConstraint(
