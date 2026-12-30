@@ -11,31 +11,6 @@ A project and work management platform built around reusable project templates, 
 
 ## Local development
 
-Start PostgreSQL from the repository root:
-
-    docker compose up -d db
-
-Backend:
-
-    cd backend
-    python -m venv .venv
-    # Activate the virtual environment, then:
-    pip install -e ".[dev]"
-    # Copy .env.example to .env
-    uvicorn app.main:app --reload
-
-API documentation: http://localhost:8000/docs
-
-Frontend (in another terminal):
-
-    cd frontend
-    npm install
-    npm run dev
-
-Frontend: http://localhost:5173
-
-## Local development
-
 See [Local Development Setup](docs/LOCAL_DEVELOPMENT.md) for Windows prerequisites, one-command setup, PostgreSQL connection details and start commands.
 
 ## Repository layout
