@@ -1463,6 +1463,7 @@ def test_admin_can_manage_project_lifecycle(api_data) -> None:
     from app.core.security import hash_password
 
     data["admin"].password_hash = hash_password("Api-Test-Password-42")
+    data["coordinator"].password_hash = hash_password("Api-Test-Password-42")
     db.commit()
     token = client.post(
         "/api/v1/auth/login",
