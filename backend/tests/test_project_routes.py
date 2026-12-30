@@ -1032,6 +1032,7 @@ def test_project_member_uploads_valid_file_and_rejects_invalid_file_independentl
 
     # Infected quarantine bytes are purged after 30 days, independently of document deletion.
     from app.services.document_retention import purge_expired_infected_document_bytes
+    from app.services.storage import LocalFileStorage
 
     infected_version = db.get(DocumentVersion, infected_version_id)
     infected_storage_path = (
@@ -1059,7 +1060,9 @@ def test_project_member_uploads_valid_file_and_rejects_invalid_file_independentl
     db.commit()
     db.refresh(infected_version)
     assert infected_version.scan_status == "INFECTED"
-    assert infected_version.detected_at == detected_at - timedelta(days=30, seconds=1)
+    assert infected_version.detected_at.replace(tzinfo=UTC) == (
+        detected_at - timedelta(days=30, seconds=1)
+    )
     assert infected_version.bytes_deleted_at.replace(tzinfo=UTC) == detected_at
     assert not infected_storage_path.exists()
 
