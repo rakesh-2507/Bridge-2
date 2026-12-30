@@ -19,13 +19,13 @@ def zipped(entries: dict[str, bytes]) -> bytes:
 
 
 def test_accepts_valid_pdf_and_detects_mime() -> None:
-    result = validate_upload_batch([candidate("report.PDF", b"%PDF-1.7\\nbody")])
+    result = validate_upload_batch([candidate("report.PDF", b"%PDF-1.7\nbody")])
     assert result.accepted
     assert result.files[0].detected_mime_type == "application/pdf"
 
 
 def test_accepts_text_and_csv() -> None:
-    result = validate_upload_batch([candidate("notes.txt", b"hello"), candidate("data.csv", b"a,b\\n1,2")])
+    result = validate_upload_batch([candidate("notes.txt", b"hello"), candidate("data.csv", b"a,b\n1,2")])
     assert result.accepted
     assert [item.detected_mime_type for item in result.files] == ["text/plain", "text/csv"]
 
@@ -83,7 +83,7 @@ def test_individual_size_limit_preserves_partial_success() -> None:
 
 
 def test_rejects_empty_file_and_binary_text() -> None:
-    result = validate_upload_batch([candidate("empty.txt", b""), candidate("bad.txt", b"hello\\x00world")])
+    result = validate_upload_batch([candidate("empty.txt", b""), candidate("bad.txt", b"hello\x00world")])
     assert [item.error_code for item in result.files] == ["EMPTY_FILE", "CONTENT_TYPE_MISMATCH"]
 
 

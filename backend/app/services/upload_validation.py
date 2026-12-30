@@ -42,7 +42,7 @@ _ALLOWED_EXTENSIONS = {
     ".ppt", ".pptx", ".jpg", ".jpeg", ".png", ".gif", ".webp", ".zip",
 }
 _OLE_SIGNATURE = bytes.fromhex("D0CF11E0A1B11AE1")
-_ZIP_SIGNATURES = (b"PK\\x03\\x04", b"PK\\x05\\x06", b"PK\\x07\\x08")
+_ZIP_SIGNATURES = (b"PK\x03\x04", b"PK\x05\x06", b"PK\x07\x08")
 
 
 class UploadValidationError(ValueError):
@@ -144,7 +144,7 @@ def _detect_mime(extension: str, header: bytes, stream: BinaryIO) -> str | None:
         office_markers = {"[Content_Types].xml", "word/document.xml", "xl/workbook.xml", "ppt/presentation.xml"}
         return "application/zip" if not names.intersection(office_markers) else None
     if extension in {".txt", ".csv"}:
-        if b"\\x00" in header:
+        if b"\x00" in header:
             return None
         try:
             header.decode("utf-8-sig")
