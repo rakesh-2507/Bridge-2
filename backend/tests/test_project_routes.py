@@ -722,3 +722,83 @@ def test_coordinator_revokes_folder_assignment_and_replaces_key_person(api_data)
     )
     assert blocked.status_code == 409
     assert db.get(FolderAssignment, uuid.UUID(assignments[1]["id"])).status == "ACTIVE"
+
+
+
+def test_member_creates_and_renames_only_own_folder_in_assigned_area(api_data) -> None:
+    client, db, data = api_data
+    from app.core.security import hash_password
+
+    for key in ("admin", "coordinator", "member"):
+        data[key].password_hash = hash_password("Api-Test-Password-42")
+    db.commit()
+    admin_token = client.post(
+        "/api/v1/auth/login",
+        json={"email": data["admin"].email, "password": "Api-Test-Password-42"},
+    ).json()["access_token"]
+    created = client.post(
+        "/api/v1/projects",
+        headers={"Authorization": f"Bearer {admin_token}"},
+        json={
+            "project_code": "API-FOLDER-01",
+            "name": "Member Folder Project",
+            "template_version_id": str(data["template_version"].id),
+            "start_date": "2027-06-01",
+            "coordinator_user_id": str(data["coordinator"].id),
+        },
+    )
+    assert created.status_code == 201, created.text
+    project_id = created.json()["id"]
+    coordinator_token = client.post(
+        "/api/v1/auth/login",
+        json={"email": data["coordinator"].email, "password": "Api-Test-Password-42"},
+    ).json()["access_token"]
+    coordinator_headers = {"Authorization": f"Bearer {coordinator_token}"}
+    member = client.post(
+        f"/api/v1/projects/{project_id}/members",
+        headers=coordinator_headers,
+        json={"user_id": str(data["member"].id)},
+    )
+    assert member.status_code == 201, member.text
+    role = client.post(
+        f"/api/v1/projects/{project_id}/role-assignments",
+        headers=coordinator_headers,
+        json={
+            "project_member_id": member.json()["id"],
+            "template_work_role_id": str(data["work_role"].id),
+        },
+    )
+    assert role.status_code == 201, role.text
+    activated = client.post(f"/api/v1/projects/{project_id}/activate", headers=coordinator_headers)
+    assert activated.status_code == 200, activated.text
+
+    member_token = client.post(
+        "/api/v1/auth/login",
+        json={"email": data["member"].email, "password": "Api-Test-Password-42"},
+    ).json()["access_token"]
+    member_headers = {"Authorization": f"Bearer {member_token}"}
+    root = db.scalar(select(ProjectFolder).where(ProjectFolder.project_id == uuid.UUID(project_id)))
+    folder = client.post(
+        f"/api/v1/projects/{project_id}/folders",
+        headers=member_headers,
+        json={"parent_folder_id": str(root.id), "name": "  Working Notes  "},
+    )
+    assert folder.status_code == 201, folder.text
+    assert folder.json()["name"] == "Working Notes"
+    assert folder.json()["folder_source"] == "MEMBER_CREATED"
+    assert folder.json()["created_by"] == str(data["member"].id)
+
+    renamed = client.patch(
+        f"/api/v1/projects/{project_id}/folders/{folder.json()['id']}/name",
+        headers=member_headers,
+        json={"name": "Final Notes"},
+    )
+    assert renamed.status_code == 200, renamed.text
+    assert renamed.json()["name"] == "Final Notes"
+
+    denied = client.patch(
+        f"/api/v1/projects/{project_id}/folders/{folder.json()['id']}/name",
+        headers=coordinator_headers,
+        json={"name": "Coordinator Rename"},
+    )
+    assert denied.status_code == 404
