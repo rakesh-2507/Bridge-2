@@ -1194,14 +1194,13 @@ def upload_documents(
             })
             continue
 
-        digest = hashlib.sha256()
-        candidate.stream.seek(0)
-        while chunk := candidate.stream.read(1024 * 1024):
-            digest.update(chunk)
-        candidate.stream.seek(0)
-
         storage_key: str | None = None
         try:
+            digest = hashlib.sha256()
+            candidate.stream.seek(0)
+            while chunk := candidate.stream.read(1024 * 1024):
+                digest.update(chunk)
+            candidate.stream.seek(0)
             storage_key = storage.store(candidate.stream)
             document = Document(
                 project_id=project.id,
@@ -1226,8 +1225,6 @@ def upload_documents(
             )
             db.add(version)
             db.commit()
-            db.refresh(document)
-            db.refresh(version)
             results.append({
                 "filename": filename,
                 "accepted": True,
