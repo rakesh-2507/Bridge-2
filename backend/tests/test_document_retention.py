@@ -1,6 +1,6 @@
 """Unit tests for document byte-retention workflows."""
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 from uuid import uuid4
