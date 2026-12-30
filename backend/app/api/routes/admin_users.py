@@ -35,12 +35,6 @@ from app.schemas.admin_users import (
     AdminUserResponse,
     AdminUserRolesUpdate,
 )
-    AdminSystemRoleResponse,
-    AdminUserCreate,
-    AdminUserListResponse,
-    AdminUserResponse,
-    AdminUserRolesUpdate,
-)
 
 admin_required = require_system_roles("ADMIN")
 
