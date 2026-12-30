@@ -1164,6 +1164,7 @@ def resume_project(
         )
         schedule.paused_remaining_days = None
         schedule.paused_at = None
+    project.calculated_end_date = max(item.planned_end_date for item in schedules)
     project.status = "ACTIVE"
     try:
         db.commit()
