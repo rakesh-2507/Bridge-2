@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import struct
 import zipfile
+
+import olefile
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import PurePath
@@ -117,6 +120,26 @@ def _detect_mime(extension: str, header: bytes, stream: BinaryIO) -> str | None:
         return "image/webp" if len(header) >= 12 and header[:4] == b"RIFF" and header[8:12] == b"WEBP" else None
     if extension in {".doc", ".xls", ".ppt"}:
         if not header.startswith(_OLE_SIGNATURE):
+            return None
+        compound_file = None
+        try:
+            stream.seek(0)
+            compound_file = olefile.OleFileIO(stream)
+            directory_entries = compound_file.listdir(streams=True, storages=True)
+        except (olefile.OleFileError, OSError, ValueError, struct.error, IndexError):
+            return None
+        finally:
+            if compound_file is not None:
+                compound_file.close()
+            stream.seek(0)
+
+        macro_markers = {"vba", "macros", "_vba_project", "_vba_project_cur", "project", "projectwm"}
+        if any(
+            component.casefold() in macro_markers
+            or "vba" in component.casefold()
+            for entry in directory_entries
+            for component in entry
+        ):
             return None
         return {
             ".doc": "application/msword",

@@ -46,6 +46,55 @@ def test_accepts_office_open_xml_when_package_markers_match() -> None:
     assert result.accepted
     assert result.files[0].detected_mime_type == "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 
+def test_accepts_legacy_office_file_without_macro_storage(monkeypatch) -> None:
+    import olefile
+
+    class FakeCompoundFile:
+        def __init__(self, _stream):
+            self.closed = False
+
+        def listdir(self, *, streams, storages):
+            assert streams and storages
+            return [["WordDocument"], ["0Table"]]
+
+        def close(self):
+            self.closed = True
+
+    monkeypatch.setattr(olefile, "OleFileIO", FakeCompoundFile)
+    result = validate_upload_batch([candidate("legacy.doc", bytes.fromhex("D0CF11E0A1B11AE1") + b"body")])
+    assert result.accepted
+    assert result.files[0].detected_mime_type == "application/msword"
+
+
+def test_rejects_legacy_office_file_with_vba_storage(monkeypatch) -> None:
+    import olefile
+
+    class FakeCompoundFile:
+        def __init__(self, _stream):
+            pass
+
+        def listdir(self, *, streams, storages):
+            assert streams and storages
+            return [["Macros", "VBA", "Module1"], ["WordDocument"]]
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(olefile, "OleFileIO", FakeCompoundFile)
+    result = validate_upload_batch([candidate("legacy.doc", bytes.fromhex("D0CF11E0A1B11AE1") + b"body")])
+    assert result.files[0].error_code == "CONTENT_TYPE_MISMATCH"
+
+
+def test_rejects_malformed_legacy_office_compound_file(monkeypatch) -> None:
+    import olefile
+
+    def reject(_stream):
+        raise olefile.OleFileError("Malformed compound file")
+
+    monkeypatch.setattr(olefile, "OleFileIO", reject)
+    result = validate_upload_batch([candidate("legacy.xls", bytes.fromhex("D0CF11E0A1B11AE1") + b"body")])
+    assert result.files[0].error_code == "CONTENT_TYPE_MISMATCH"
+
 
 def test_rejects_generic_zip_renamed_as_docx() -> None:
     result = validate_upload_batch([candidate("letter.docx", zipped({"readme.txt": b"hi"}))])
