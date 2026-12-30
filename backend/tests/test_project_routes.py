@@ -816,7 +816,7 @@ def test_project_member_uploads_valid_file_and_rejects_invalid_file_independentl
     from app.core.config import settings
     from app.core.security import hash_password
     from app.models.document import Document, DocumentRestoreAudit, DocumentVersion
-    from app.models.project import ProjectFolder
+    from app.models.project import Project, ProjectFolder
     from app.services.storage import LocalFileStorage
 
     monkeypatch.setattr(settings, "private_storage_path", tmp_path / "private-files")
@@ -1253,6 +1253,19 @@ def test_project_member_uploads_valid_file_and_rejects_invalid_file_independentl
         json={"reason": "Coordinator cannot restore"},
     )
     assert coordinator_restore.status_code == 403
+
+    project = db.get(Project, uuid.UUID(project_id))
+    for blocked_status in ("ON_HOLD", "COMPLETED", "CANCELLED"):
+        project.status = blocked_status
+        db.commit()
+        blocked_restore = client.post(
+            f"/api/v1/projects/{project_id}/documents/{document.id}/restore",
+            headers={"Authorization": f"Bearer {admin_token}"},
+            json={"reason": "Restore must be blocked outside active projects"},
+        )
+        assert blocked_restore.status_code == 409
+    project.status = "ACTIVE"
+    db.commit()
 
     restored = client.post(
         f"/api/v1/projects/{project_id}/documents/{document.id}/restore",

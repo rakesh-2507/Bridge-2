@@ -1641,7 +1641,7 @@ def restore_document(
     )
     if (
         project is None
-        or project.status == "CANCELLED"
+        or project.status != "ACTIVE"
         or folder is None
         or folder.project_id != project.id
         or folder.deleted_at is not None
