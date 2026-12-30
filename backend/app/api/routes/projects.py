@@ -1642,6 +1642,11 @@ def submit_folder_delay_request(
 ) -> FolderDelayRequestResponse:
     """Allow only an overdue official folder's active Key Person to explain the delay."""
     project, member, folder = _member_folder_access(db, project_id, folder_id, user)
+    project = db.scalar(
+        select(Project).where(Project.id == project_id).with_for_update()
+    )
+    if project is None:
+        raise HTTPException(status_code=404, detail="Project not found")
     if project.status != "ACTIVE":
         raise HTTPException(status_code=409, detail="Delay requests require an active project")
     if folder.folder_source != "TEMPLATE":
