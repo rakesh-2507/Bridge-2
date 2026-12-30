@@ -160,6 +160,27 @@ def _coordinator_project(db: Session, project_id: uuid.UUID, user: User) -> Proj
     return project
 
 
+def _lifecycle_project(db: Session, project_id: uuid.UUID, user: User) -> Project:
+    """Allow the assigned Coordinator or an Admin to manage project lifecycle."""
+    project = db.scalar(
+        select(Project).where(Project.id == project_id).with_for_update()
+    )
+    if project is None:
+        raise HTTPException(status_code=404, detail="Project not found")
+    if _has_role(db, user.id, "ADMIN"):
+        return project
+    assignment = db.scalar(
+        select(ProjectCoordinatorAssignment.id).where(
+            ProjectCoordinatorAssignment.project_id == project_id,
+            ProjectCoordinatorAssignment.coordinator_user_id == user.id,
+            ProjectCoordinatorAssignment.is_active.is_(True),
+        )
+    )
+    if assignment is None or not _has_role(db, user.id, "COORDINATOR"):
+        raise HTTPException(status_code=404, detail="Project not found")
+    return project
+
+
 def _project_response(db: Session, project: Project) -> ProjectResponse:
     coordinator_id = db.scalar(
         select(ProjectCoordinatorAssignment.coordinator_user_id).where(
@@ -1076,7 +1097,7 @@ def hold_project(
     db: Session = Depends(get_db),
 ) -> ProjectResponse:
     """Pause an active project and preserve each official folder's remaining schedule span."""
-    project = _coordinator_project(db, project_id, user)
+    project = _lifecycle_project(db, project_id, user)
     if project.status != "ACTIVE":
         raise HTTPException(status_code=409, detail="Only active projects can be put on hold")
 
@@ -1114,7 +1135,7 @@ def resume_project(
     db: Session = Depends(get_db),
 ) -> ProjectResponse:
     """Resume a held project, shifting folder dates while preserving remaining schedule spans."""
-    project = _coordinator_project(db, project_id, user)
+    project = _lifecycle_project(db, project_id, user)
     if project.status != "ON_HOLD":
         raise HTTPException(status_code=409, detail="Only projects on hold can be resumed")
 
@@ -1133,10 +1154,11 @@ def resume_project(
 
     for schedule in schedules:
         remaining_days = schedule.paused_remaining_days
-        schedule.planned_end_date = today + timedelta(days=max(remaining_days - 1, 0))
-        schedule.planned_start_date = schedule.planned_end_date - timedelta(
-            days=schedule.duration_days - 1
-        )
+        pause_days = (today - schedule.paused_at.date()).days
+        # Shift both endpoints by the same pause interval. This preserves future
+        # start offsets, parent bounds, and every Finish-to-Start relationship.
+        schedule.planned_start_date += timedelta(days=pause_days)
+        schedule.planned_end_date += timedelta(days=pause_days)
         schedule.schedule_state = "DELAYED" if remaining_days == 0 else (
             "PLANNED" if schedule.planned_start_date > today else "AVAILABLE"
         )
