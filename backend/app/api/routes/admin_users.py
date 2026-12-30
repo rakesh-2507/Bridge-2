@@ -1,7 +1,6 @@
 """Organization user administration endpoints."""
 
 import uuid
-from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import delete, func, or_, select
@@ -26,10 +25,12 @@ from app.schemas.admin_users import (
     AdminUserRolesUpdate,
 )
 
+admin_required = require_system_roles("ADMIN")
+
 router = APIRouter(
     prefix="/admin",
     tags=["organization administration"],
-    dependencies=[Depends(require_system_roles("ADMIN"))],
+    dependencies=[Depends(admin_required)],
 )
 
 
@@ -90,7 +91,7 @@ def _resolve_roles(db: Session, role_codes: list[str]) -> list[SystemRole]:
 )
 def create_user(
     body: AdminUserCreate,
-    actor: User = Depends(require_system_roles("ADMIN")),
+    actor: User = Depends(admin_required),
     db: Session = Depends(get_db),
 ) -> AdminUserResponse:
     roles = _resolve_roles(db, body.system_roles)

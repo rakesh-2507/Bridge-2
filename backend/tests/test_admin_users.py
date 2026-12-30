@@ -1,14 +1,68 @@
 """Tests for organization user administration."""
 
+from collections.abc import Generator
 import uuid
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy import select, create_engine
+from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.pool import StaticPool
 
 from app.core.security import hash_password, verify_password
+from app.db.base import Base
+from app.db.dependencies import get_db
+from app.main import app
 from app.models.identity import SystemRole, User, UserSystemRole
+
+
+@pytest.fixture
+def test_db() -> Generator[Session, None, None]:
+    engine = create_engine(
+        "sqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    Base.metadata.create_all(engine)
+    testing_session = sessionmaker(bind=engine, autoflush=False, autocommit=False)
+    db = testing_session()
+    try:
+        yield db
+    finally:
+        db.close()
+        Base.metadata.drop_all(engine)
+        engine.dispose()
+
+
+@pytest.fixture
+def client(test_db: Session, monkeypatch: pytest.MonkeyPatch) -> Generator[TestClient, None, None]:
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "jwt_secret_key", "test-only-secret-key-that-is-long-enough")
+
+    def override_get_db() -> Generator[Session, None, None]:
+        yield test_db
+
+    app.dependency_overrides[get_db] = override_get_db
+    with TestClient(app) as test_client:
+        yield test_client
+    app.dependency_overrides.clear()
+
+
+@pytest.fixture
+def admin_user(test_db: Session) -> User:
+    role = SystemRole(code="ADMIN", name="Admin")
+    user = User(
+        full_name="Test Administrator",
+        email="admin@example.test",
+        password_hash=hash_password("Correct-Horse-Battery-42"),
+        is_active=True,
+    )
+    test_db.add_all([role, user])
+    test_db.flush()
+    test_db.add(UserSystemRole(user_id=user.id, role_id=role.id))
+    test_db.commit()
+    return user
 
 
 @pytest.fixture(autouse=True)
@@ -132,9 +186,7 @@ def test_non_admin_cannot_access_admin_user_endpoints(
     client: TestClient, test_db: Session
 ) -> None:
     role = test_db.scalar(select(SystemRole).where(SystemRole.code == "PROJECT_MEMBER"))
-    if role is None:
-        role = SystemRole(code="PROJECT_MEMBER", name="Project Member")
-        test_db.add(role)
+    assert role is not None
     member = User(
         full_name="Regular Member",
         email="member@example.test",
