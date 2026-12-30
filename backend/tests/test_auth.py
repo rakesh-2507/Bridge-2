@@ -1,0 +1,178 @@
+from collections.abc import Generator
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, select
+from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.pool import StaticPool
+
+from app.core.config import settings
+from app.core.security import hash_password
+from app.db.base import Base
+from app.db.dependencies import get_db
+from app.main import app
+from app.models.identity import AuthSession, SystemRole, User, UserSystemRole
+
+
+@pytest.fixture
+def test_db() -> Generator[Session, None, None]:
+    engine = create_engine(
+        "sqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    Base.metadata.create_all(engine)
+    TestingSession = sessionmaker(bind=engine, autoflush=False, autocommit=False)
+    db = TestingSession()
+    try:
+        yield db
+    finally:
+        db.close()
+        Base.metadata.drop_all(engine)
+        engine.dispose()
+
+
+@pytest.fixture
+def client(test_db: Session, monkeypatch: pytest.MonkeyPatch) -> Generator[TestClient, None, None]:
+    monkeypatch.setattr(settings, "jwt_secret_key", "test-only-secret-key-that-is-long-enough")
+
+    def override_get_db() -> Generator[Session, None, None]:
+        yield test_db
+
+    app.dependency_overrides[get_db] = override_get_db
+    with TestClient(app) as test_client:
+        yield test_client
+    app.dependency_overrides.clear()
+
+
+@pytest.fixture
+def admin_user(test_db: Session) -> User:
+    role = SystemRole(code="ADMIN", name="Admin")
+    user = User(
+        full_name="Test Administrator",
+        email="admin@example.test",
+        password_hash=hash_password("Correct-Horse-Battery-42"),
+        is_active=True,
+    )
+    test_db.add_all([role, user])
+    test_db.flush()
+    test_db.add(UserSystemRole(user_id=user.id, role_id=role.id))
+    test_db.commit()
+    return user
+
+
+def _login(client: TestClient) -> dict:
+    response = client.post(
+        "/api/v1/auth/login",
+        json={"email": " ADMIN@example.test ", "password": "Correct-Horse-Battery-42"},
+    )
+    assert response.status_code == 200
+    return response.json()
+
+
+def test_login_me_and_logout(client: TestClient, admin_user: User, test_db: Session) -> None:
+    result = _login(client)
+    assert result["user"]["email"] == "admin@example.test"
+    assert result["user"]["system_roles"] == ["ADMIN"]
+    assert "access_token" in result
+    assert client.cookies.get(settings.refresh_cookie_name)
+
+    headers = {"Authorization": f"Bearer {result['access_token']}"}
+    me_response = client.get("/api/v1/auth/me", headers=headers)
+    assert me_response.status_code == 200
+    assert me_response.json()["id"] == str(admin_user.id)
+
+    logout_response = client.post("/api/v1/auth/logout", headers=headers)
+    assert logout_response.status_code == 204
+    assert client.get("/api/v1/auth/me", headers=headers).status_code == 401
+    session = test_db.scalar(select(AuthSession).where(AuthSession.user_id == admin_user.id))
+    assert session is not None and session.revoked_at is not None
+
+
+def test_login_rejects_invalid_password_and_inactive_user(
+    client: TestClient, admin_user: User, test_db: Session
+) -> None:
+    invalid = client.post(
+        "/api/v1/auth/login",
+        json={"email": "admin@example.test", "password": "wrong-password"},
+    )
+    assert invalid.status_code == 401
+
+    admin_user.is_active = False
+    test_db.commit()
+    inactive = client.post(
+        "/api/v1/auth/login",
+        json={"email": "admin@example.test", "password": "Correct-Horse-Battery-42"},
+    )
+    assert inactive.status_code == 401
+
+
+def test_refresh_rotates_token_and_reuse_revokes_family(
+    client: TestClient, admin_user: User, test_db: Session
+) -> None:
+    login_result = _login(client)
+    original_access = login_result["access_token"]
+    old_refresh = client.cookies.get(settings.refresh_cookie_name)
+    assert old_refresh
+
+    rotated = client.post("/api/v1/auth/refresh")
+    assert rotated.status_code == 200
+    new_access = rotated.json()["access_token"]
+    new_refresh = client.cookies.get(settings.refresh_cookie_name)
+    assert new_refresh and new_refresh != old_refresh
+    assert client.get(
+        "/api/v1/auth/me", headers={"Authorization": f"Bearer {new_access}"}
+    ).status_code == 200
+
+    client.cookies.set(settings.refresh_cookie_name, old_refresh, path="/api/v1/auth")
+    replay = client.post("/api/v1/auth/refresh")
+    assert replay.status_code == 401
+    assert client.get(
+        "/api/v1/auth/me", headers={"Authorization": f"Bearer {new_access}"}
+    ).status_code == 401
+    assert client.get(
+        "/api/v1/auth/me", headers={"Authorization": f"Bearer {original_access}"}
+    ).status_code == 401
+    sessions = test_db.scalars(
+        select(AuthSession).where(AuthSession.user_id == admin_user.id)
+    ).all()
+    assert len(sessions) == 2
+    assert all(session.revoked_at is not None for session in sessions)
+
+
+def test_change_password_revokes_existing_sessions(
+    client: TestClient, admin_user: User, test_db: Session
+) -> None:
+    login_result = _login(client)
+    headers = {"Authorization": f"Bearer {login_result['access_token']}"}
+
+    changed = client.post(
+        "/api/v1/auth/change-password",
+        headers=headers,
+        json={
+            "current_password": "Correct-Horse-Battery-42",
+            "new_password": "A-New-Correct-Horse-42",
+        },
+    )
+    assert changed.status_code == 204
+    assert client.get("/api/v1/auth/me", headers=headers).status_code == 401
+
+    old_login = client.post(
+        "/api/v1/auth/login",
+        json={"email": admin_user.email, "password": "Correct-Horse-Battery-42"},
+    )
+    assert old_login.status_code == 401
+    new_login = client.post(
+        "/api/v1/auth/login",
+        json={"email": admin_user.email, "password": "A-New-Correct-Horse-42"},
+    )
+    assert new_login.status_code == 200
+    session = test_db.scalar(select(AuthSession).where(AuthSession.user_id == admin_user.id))
+    assert session is not None and session.revoked_at is not None
+
+
+def test_protected_endpoint_rejects_missing_or_invalid_token(client: TestClient) -> None:
+    assert client.get("/api/v1/auth/me").status_code == 401
+    assert client.get(
+        "/api/v1/auth/me", headers={"Authorization": "Bearer not-a-valid-token"}
+    ).status_code == 401

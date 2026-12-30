@@ -36,6 +36,11 @@ router = APIRouter(prefix="/auth", tags=["authentication"])
 bearer = HTTPBearer(auto_error=False)
 
 
+def _as_utc(value: datetime) -> datetime:
+    """Normalize database datetimes for consistent expiry comparisons."""
+    return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
+
+
 def _unauthorized() -> HTTPException:
     return HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
@@ -209,7 +214,7 @@ def refresh(
         db.commit()
         _clear_refresh_cookie(response)
         raise _unauthorized()
-    if old_session.expires_at <= now:
+    if _as_utc(old_session.expires_at) <= now:
         old_session.revoked_at = now
         db.commit()
         _clear_refresh_cookie(response)
