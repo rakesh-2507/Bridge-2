@@ -4,12 +4,12 @@ from __future__ import annotations
 
 import struct
 import zipfile
-
-import olefile
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import PurePath
 from typing import BinaryIO
+
+import olefile
 
 
 @dataclass(frozen=True)
@@ -126,7 +126,7 @@ def _detect_mime(extension: str, header: bytes, stream: BinaryIO) -> str | None:
             stream.seek(0)
             compound_file = olefile.OleFileIO(stream)
             directory_entries = compound_file.listdir(streams=True, storages=True)
-        except (olefile.OleFileError, OSError, ValueError, struct.error, IndexError):
+        except (OSError, ValueError, struct.error, IndexError):
             return None
         finally:
             if compound_file is not None:

@@ -89,7 +89,7 @@ def test_rejects_malformed_legacy_office_compound_file(monkeypatch) -> None:
     import olefile
 
     def reject(_stream):
-        raise olefile.OleFileError("Malformed compound file")
+        raise OSError("Malformed compound file")
 
     monkeypatch.setattr(olefile, "OleFileIO", reject)
     result = validate_upload_batch([candidate("legacy.xls", bytes.fromhex("D0CF11E0A1B11AE1") + b"body")])
