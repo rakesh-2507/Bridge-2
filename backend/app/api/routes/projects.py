@@ -2474,9 +2474,17 @@ def restore_document(
 
     storage = LocalFileStorage(settings.private_storage_path)
     try:
+        digest = hashlib.sha256()
+        size_bytes = 0
         with storage.open(current_version.storage_key) as stream:
-            if not stream.read(1):
-                raise FileNotFoundError("Stored document is empty")
+            while chunk := stream.read(1024 * 1024):
+                digest.update(chunk)
+                size_bytes += len(chunk)
+        if (
+            size_bytes != current_version.size_bytes
+            or digest.hexdigest() != current_version.sha256
+        ):
+            raise ValueError("Stored document failed its integrity check")
     except (OSError, ValueError):
         raise HTTPException(status_code=409, detail="Required document bytes are no longer available") from None
 
