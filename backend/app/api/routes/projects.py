@@ -1824,7 +1824,24 @@ def approve_folder_delay_request(
             parent_schedule.duration_days = (
                 parent_schedule.planned_end_date - parent_schedule.planned_start_date
             ).days + 1
+            parent_schedule.schedule_state = (
+                "PLANNED"
+                if parent_schedule.planned_start_date > today
+                else "AVAILABLE"
+            )
         parent_id = parent_folder.parent_folder_id
+
+    for dependency in dependencies:
+        predecessor = schedule_by_folder.get(dependency.predecessor_folder_id)
+        successor = schedule_by_folder.get(dependency.successor_folder_id)
+        if predecessor is None or successor is None:
+            continue
+        earliest_start = predecessor.planned_end_date + timedelta(days=dependency.lag_days + 1)
+        if successor.planned_start_date < earliest_start:
+            raise HTTPException(
+                status_code=409,
+                detail="Revised dates would violate a Finish-to-Start dependency",
+            )
 
     project.calculated_end_date = max(item.planned_end_date for item in schedules)
     request.status = "APPROVED"
