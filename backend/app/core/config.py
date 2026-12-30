@@ -39,8 +39,17 @@ class Settings(BaseSettings):
             raise ValueError("REFRESH_COOKIE_SAMESITE must be lax, strict, or none")
         if same_site == "none" and not self.refresh_cookie_secure:
             raise ValueError("REFRESH_COOKIE_SECURE must be true when SameSite is none")
-        if self.app_env.lower() in {"production", "prod"} and not self.refresh_cookie_secure:
-            raise ValueError("REFRESH_COOKIE_SECURE must be true in production")
+        if self.jwt_algorithm not in {"HS256", "HS384", "HS512"}:
+            raise ValueError("JWT_ALGORITHM must be HS256, HS384, or HS512")
+        if self.access_token_expire_minutes <= 0:
+            raise ValueError("ACCESS_TOKEN_EXPIRE_MINUTES must be greater than zero")
+        if self.refresh_token_expire_days <= 0:
+            raise ValueError("REFRESH_TOKEN_EXPIRE_DAYS must be greater than zero")
+        if self.app_env.lower() in {"production", "prod"}:
+            if not self.refresh_cookie_secure:
+                raise ValueError("REFRESH_COOKIE_SECURE must be true in production")
+            if len(self.jwt_secret_key.encode("utf-8")) < 32:
+                raise ValueError("JWT_SECRET_KEY must be at least 32 bytes in production")
         return self
 
     @property

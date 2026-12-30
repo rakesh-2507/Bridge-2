@@ -358,3 +358,46 @@ def test_revoke_others_preserves_current_session(
         )
     ).all()
     assert len(active_sessions) == 1
+
+
+
+def test_production_requires_strong_jwt_secret() -> None:
+    with pytest.raises(ValidationError, match="JWT_SECRET_KEY"):
+        Settings(
+            app_env="production",
+            refresh_cookie_secure=True,
+            jwt_secret_key="too-short",
+        )
+
+
+def test_production_accepts_strong_jwt_secret() -> None:
+    configured = Settings(
+        app_env="production",
+        refresh_cookie_secure=True,
+        jwt_secret_key="production-secret-" + ("x" * 40),
+    )
+    assert configured.jwt_secret_key.startswith("production-secret-")
+
+
+@pytest.mark.parametrize(
+    ("setting", "value", "message"),
+    [
+        ("access_token_expire_minutes", 0, "ACCESS_TOKEN_EXPIRE_MINUTES"),
+        ("access_token_expire_minutes", -1, "ACCESS_TOKEN_EXPIRE_MINUTES"),
+        ("refresh_token_expire_days", 0, "REFRESH_TOKEN_EXPIRE_DAYS"),
+        ("refresh_token_expire_days", -1, "REFRESH_TOKEN_EXPIRE_DAYS"),
+    ],
+)
+def test_token_expirations_must_be_positive(
+    setting: str, value: int, message: str
+) -> None:
+    with pytest.raises(ValidationError, match=message):
+        Settings(**{setting: value})
+
+
+@pytest.mark.parametrize("algorithm", ["none", "RS256", "HS1024", ""])
+def test_jwt_algorithm_is_restricted_to_supported_hmac_algorithms(
+    algorithm: str,
+) -> None:
+    with pytest.raises(ValidationError, match="JWT_ALGORITHM"):
+        Settings(jwt_algorithm=algorithm)
