@@ -15,6 +15,13 @@ class ChangePasswordRequest(BaseModel):
     current_password: str = Field(min_length=1, max_length=256)
     new_password: str = Field(min_length=12, max_length=256)
 
+    @field_validator("new_password")
+    @classmethod
+    def validate_new_password(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("New password cannot contain only whitespace")
+        return value
+
 
 class UserResponse(BaseModel):
     id: str

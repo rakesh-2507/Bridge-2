@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.security import (
+    DUMMY_PASSWORD_HASH,
     create_access_token,
     decode_access_token,
     hash_password,
@@ -81,7 +82,7 @@ def _set_refresh_cookie(response: Response, token: str) -> None:
         value=token,
         httponly=True,
         secure=settings.refresh_cookie_secure,
-        samesite=settings.refresh_cookie_samesite,
+        samesite=settings.refresh_cookie_samesite.lower(),
         path=f"{settings.api_v1_prefix}/auth",
         max_age=settings.refresh_token_expire_days * 86400,
     )
@@ -169,7 +170,9 @@ def login(
 ) -> TokenResponse:
     _require_jwt_secret()
     user = db.scalar(select(User).where(User.email == body.email))
-    if user is None or not user.is_active or not verify_password(body.password, user.password_hash):
+    password_hash = user.password_hash if user is not None else DUMMY_PASSWORD_HASH
+    password_valid = verify_password(body.password, password_hash)
+    if user is None or not user.is_active or not password_valid:
         raise _unauthorized()
 
     access_token, _session = _issue_session(db, user, request, response)
@@ -276,6 +279,8 @@ def change_password(
 ) -> Response:
     if not verify_password(body.current_password, user.password_hash):
         raise HTTPException(status_code=400, detail="Current password is incorrect")
+    if verify_password(body.new_password, user.password_hash):
+        raise HTTPException(status_code=400, detail="New password must be different")
     user.password_hash = hash_password(body.new_password)
     db.execute(
         update(AuthSession)

@@ -9,6 +9,8 @@ from pwdlib import PasswordHash
 from app.core.config import settings
 
 _password_hash = PasswordHash.recommended()
+# Keep unknown-account login attempts on the same password-verification path.
+DUMMY_PASSWORD_HASH = _password_hash.hash("bridge2-invalid-login-placeholder")
 
 
 def hash_password(password: str) -> str:
