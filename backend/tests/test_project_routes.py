@@ -1,5 +1,6 @@
 """API tests for project creation, membership, work allocation, and activation."""
 
+import uuid
 from collections.abc import Generator
 import pytest
 from fastapi.testclient import TestClient
@@ -121,7 +122,7 @@ def test_admin_creates_project_from_published_template(api_data) -> None:
     result = response.json()
     assert result["status"] == "DRAFT"
     assert result["calculated_end_date"] == "2027-01-05"
-    assert db.scalar(select(ProjectFolder).where(ProjectFolder.project_id == __import__("uuid").UUID(result["id"]))) is not None
+    assert db.scalar(select(ProjectFolder).where(ProjectFolder.project_id == uuid.UUID(result["id"]))) is not None
 
 
 def test_coordinator_adds_member_assigns_work_role_and_activates(api_data) -> None:

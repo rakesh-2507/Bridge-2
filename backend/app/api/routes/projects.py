@@ -268,10 +268,16 @@ def assign_project_work_role(
     except ValueError:
         raise HTTPException(status_code=422, detail="Invalid project member or work role ID") from None
     member = db.scalar(
-        select(ProjectMember).where(
+        select(ProjectMember)
+        .join(User, User.id == ProjectMember.user_id)
+        .join(UserSystemRole, UserSystemRole.user_id == User.id)
+        .join(SystemRole, SystemRole.id == UserSystemRole.role_id)
+        .where(
             ProjectMember.id == member_id,
             ProjectMember.project_id == project.id,
             ProjectMember.status == "ACTIVE",
+            User.is_active.is_(True),
+            SystemRole.code == "PROJECT_MEMBER",
         )
     )
     role = db.get(TemplateWorkRole, role_id)
@@ -344,11 +350,16 @@ def assign_member_to_folder(
     except ValueError:
         raise HTTPException(status_code=422, detail="Invalid project member ID") from None
     member = db.scalar(
-        select(ProjectMember).join(User, User.id == ProjectMember.user_id).where(
+        select(ProjectMember)
+        .join(User, User.id == ProjectMember.user_id)
+        .join(UserSystemRole, UserSystemRole.user_id == User.id)
+        .join(SystemRole, SystemRole.id == UserSystemRole.role_id)
+        .where(
             ProjectMember.id == member_id,
             ProjectMember.project_id == project.id,
             ProjectMember.status == "ACTIVE",
             User.is_active.is_(True),
+            SystemRole.code == "PROJECT_MEMBER",
         )
     )
     if member is None:
@@ -424,6 +435,8 @@ def set_folder_key_person(
         select(FolderAssignment)
         .join(ProjectMember, ProjectMember.id == FolderAssignment.project_member_id)
         .join(User, User.id == ProjectMember.user_id)
+        .join(UserSystemRole, UserSystemRole.user_id == User.id)
+        .join(SystemRole, SystemRole.id == UserSystemRole.role_id)
         .where(
             FolderAssignment.project_id == project.id,
             FolderAssignment.project_folder_id == folder.id,
@@ -431,6 +444,7 @@ def set_folder_key_person(
             FolderAssignment.status == "ACTIVE",
             ProjectMember.status == "ACTIVE",
             User.is_active.is_(True),
+            SystemRole.code == "PROJECT_MEMBER",
         )
     )
     if selected is None:
