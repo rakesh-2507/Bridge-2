@@ -109,6 +109,7 @@ def test_admin_creates_project_from_published_template(api_data) -> None:
     from app.core.security import hash_password
 
     data["admin"].password_hash = hash_password("Api-Test-Password-42")
+    data["coordinator"].password_hash = hash_password("Api-Test-Password-42")
     db.commit()
     token = client.post(
         "/api/v1/auth/login",
