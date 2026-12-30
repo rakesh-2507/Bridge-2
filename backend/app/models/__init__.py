@@ -6,12 +6,20 @@ from app.models.identity import (
     User,
     UserSystemRole,
 )
+from app.models.project import (
+    FolderAssignment,
+    Project,
+    ProjectCoordinatorAssignment,
+    ProjectFolder,
+    ProjectMember,
+    ProjectTemplate,
+    TemplateFolder,
+    TemplateVersion,
+)
 
 __all__ = [
-    "AuthSession",
-    "Permission",
-    "SystemRole",
-    "SystemRolePermission",
-    "User",
-    "UserSystemRole",
+    "AuthSession", "FolderAssignment", "Permission", "Project",
+    "ProjectCoordinatorAssignment", "ProjectFolder", "ProjectMember",
+    "ProjectTemplate", "SystemRole", "SystemRolePermission", "TemplateFolder",
+    "TemplateVersion", "User", "UserSystemRole",
 ]

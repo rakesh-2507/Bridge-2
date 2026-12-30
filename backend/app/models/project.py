@@ -1,0 +1,195 @@
+"""Template and project execution models for release-one project scope."""
+
+import uuid
+from datetime import date, datetime
+
+from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
+    Date,
+    DateTime,
+    ForeignKey,
+    ForeignKeyConstraint,
+    Index,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+    Uuid,
+    func,
+    text,
+)
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.db.base import Base
+
+
+class ProjectTemplate(Base):
+    __tablename__ = "project_templates"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    name: Mapped[str] = mapped_column(String(180), nullable=False)
+    description: Mapped[str | None] = mapped_column(Text)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    created_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+
+class TemplateVersion(Base):
+    __tablename__ = "template_versions"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    template_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("project_templates.id", ondelete="RESTRICT"), nullable=False)
+    version_number: Mapped[int] = mapped_column(Integer, nullable=False)
+    status: Mapped[str] = mapped_column(String(20), default="DRAFT", nullable=False)
+    published_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("template_id", "version_number", name="uq_template_version_number"),
+        UniqueConstraint("id", "template_id", name="uq_template_version_id_template"),
+        CheckConstraint("version_number > 0", name="ck_template_version_number_positive"),
+        CheckConstraint("status IN ('DRAFT','PUBLISHED','ARCHIVED')", name="ck_template_version_status"),
+    )
+
+
+class TemplateFolder(Base):
+    __tablename__ = "template_folders"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    template_version_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("template_versions.id", ondelete="RESTRICT"), nullable=False)
+    parent_folder_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True))
+    name: Mapped[str] = mapped_column(String(180), nullable=False)
+    description: Mapped[str | None] = mapped_column(Text)
+    sort_order: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("template_version_id", "id", name="uq_template_folder_version_id"),
+        ForeignKeyConstraint(["template_version_id", "parent_folder_id"], ["template_folders.template_version_id", "template_folders.id"], ondelete="RESTRICT", name="fk_template_folder_parent_same_version"),
+        CheckConstraint("parent_folder_id IS NULL OR parent_folder_id <> id", name="ck_template_folder_not_own_parent"),
+        Index("ix_template_folders_parent", "template_version_id", "parent_folder_id"),
+    )
+
+
+class Project(Base):
+    __tablename__ = "projects"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    project_code: Mapped[str] = mapped_column(String(50), unique=True, nullable=False)
+    name: Mapped[str] = mapped_column(String(180), nullable=False)
+    description: Mapped[str | None] = mapped_column(Text)
+    template_version_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("template_versions.id", ondelete="RESTRICT"), nullable=False)
+    start_date: Mapped[date] = mapped_column(Date, nullable=False)
+    calculated_end_date: Mapped[date | None] = mapped_column(Date)
+    status: Mapped[str] = mapped_column(String(20), default="DRAFT", nullable=False)
+    created_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("id", "template_version_id", name="uq_project_id_template_version"),
+        CheckConstraint("status IN ('DRAFT','ACTIVE','ON_HOLD','COMPLETED','CANCELLED')", name="ck_project_status"),
+        Index("ix_projects_status_end_date", "status", "calculated_end_date"),
+        Index("ix_projects_template_version", "template_version_id"),
+    )
+
+
+class ProjectCoordinatorAssignment(Base):
+    __tablename__ = "project_coordinator_assignments"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id", ondelete="RESTRICT"), nullable=False)
+    coordinator_user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
+    assigned_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    assigned_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    reason: Mapped[str | None] = mapped_column(Text)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+
+    __table_args__ = (
+        CheckConstraint("(is_active AND ended_at IS NULL) OR (NOT is_active AND ended_at IS NOT NULL)", name="ck_coordinator_end_date"),
+        Index("uq_project_active_coordinator", "project_id", unique=True, postgresql_where=text("is_active"), sqlite_where=text("is_active")),
+        Index("ix_coordinator_user_active", "coordinator_user_id", "is_active"),
+    )
+
+
+class ProjectMember(Base):
+    __tablename__ = "project_members"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id", ondelete="RESTRICT"), nullable=False)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
+    status: Mapped[str] = mapped_column(String(20), nullable=False)
+    joined_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    left_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("project_id", "id", name="uq_project_member_project_id"),
+        CheckConstraint("status IN ('ACTIVE','REMOVED','LEFT')", name="ck_project_member_status"),
+        CheckConstraint("(status='ACTIVE' AND left_at IS NULL) OR (status IN ('REMOVED','LEFT') AND left_at IS NOT NULL)", name="ck_project_member_dates"),
+        Index("uq_active_project_member", "project_id", "user_id", unique=True, postgresql_where=text("status = 'ACTIVE'"), sqlite_where=text("status = 'ACTIVE'")),
+        Index("ix_project_members_user_status", "user_id", "status"),
+    )
+
+
+class ProjectFolder(Base):
+    __tablename__ = "project_folders"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    project_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    template_version_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    parent_folder_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True))
+    name: Mapped[str] = mapped_column(String(180), nullable=False)
+    description: Mapped[str | None] = mapped_column(Text)
+    folder_source: Mapped[str] = mapped_column(String(20), nullable=False)
+    template_folder_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True))
+    created_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    sort_order: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    __table_args__ = (
+        ForeignKeyConstraint(["project_id", "template_version_id"], ["projects.id", "projects.template_version_id"], ondelete="RESTRICT", name="fk_project_folder_project_template"),
+        UniqueConstraint("project_id", "id", name="uq_project_folder_project_id"),
+        UniqueConstraint("project_id", "id", "folder_source", name="uq_project_folder_project_id_source"),
+        ForeignKeyConstraint(["project_id", "parent_folder_id"], ["project_folders.project_id", "project_folders.id"], ondelete="RESTRICT", name="fk_project_folder_parent_same_project"),
+        ForeignKeyConstraint(["template_version_id", "template_folder_id"], ["template_folders.template_version_id", "template_folders.id"], ondelete="RESTRICT", name="fk_project_folder_template_origin"),
+        CheckConstraint("folder_source IN ('TEMPLATE','MEMBER_CREATED')", name="ck_project_folder_source"),
+        CheckConstraint("(folder_source='TEMPLATE' AND template_folder_id IS NOT NULL) OR (folder_source='MEMBER_CREATED' AND template_folder_id IS NULL)", name="ck_project_folder_origin"),
+        CheckConstraint("parent_folder_id IS NULL OR parent_folder_id <> id", name="ck_project_folder_not_own_parent"),
+        Index("uq_project_template_folder_origin", "project_id", "template_folder_id", unique=True, postgresql_where=text("folder_source='TEMPLATE'"), sqlite_where=text("folder_source='TEMPLATE'")),
+        Index("ix_project_folders_parent", "project_id", "parent_folder_id"),
+    )
+
+
+class FolderAssignment(Base):
+    __tablename__ = "folder_assignments"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    project_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    project_folder_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    project_member_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    assigned_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    assigned_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    status: Mapped[str] = mapped_column(String(20), nullable=False)
+    is_key_person: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+
+    __table_args__ = (
+        ForeignKeyConstraint(["project_id", "project_folder_id"], ["project_folders.project_id", "project_folders.id"], ondelete="RESTRICT", name="fk_folder_assignment_folder"),
+        ForeignKeyConstraint(["project_id", "project_member_id"], ["project_members.project_id", "project_members.id"], ondelete="RESTRICT", name="fk_folder_assignment_member"),
+        CheckConstraint("status IN ('ACTIVE','REVOKED')", name="ck_folder_assignment_status"),
+        CheckConstraint("NOT is_key_person OR status='ACTIVE'", name="ck_folder_assignment_key_person"),
+        CheckConstraint("(status='ACTIVE' AND ended_at IS NULL) OR (status='REVOKED' AND ended_at IS NOT NULL)", name="ck_folder_assignment_dates"),
+        Index("uq_active_folder_member", "project_folder_id", "project_member_id", unique=True, postgresql_where=text("status='ACTIVE'"), sqlite_where=text("status='ACTIVE'")),
+        Index("uq_active_folder_key_person", "project_folder_id", unique=True, postgresql_where=text("is_key_person=TRUE AND status='ACTIVE'"), sqlite_where=text("is_key_person=1 AND status='ACTIVE'")),
+        Index("ix_folder_assignments_member_status", "project_member_id", "status"),
+        Index("ix_folder_assignments_folder_status", "project_folder_id", "status"),
+    )
