@@ -1181,7 +1181,7 @@ def activate_project_endpoint(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> ProjectResponse:
-    project = _coordinator_project(db, project_id, user)
+    project = _lifecycle_project(db, project_id, user)
     try:
         activate_project(db, project.id)
         db.commit()

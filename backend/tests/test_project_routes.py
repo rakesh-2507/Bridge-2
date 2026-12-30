@@ -1525,10 +1525,10 @@ def test_admin_can_manage_project_lifecycle(api_data) -> None:
         },
     )
     assert role.status_code == 201, role.text
-    activated = client.post(
-        f"/api/v1/projects/{project_id}/activate", headers=coordinator_headers
-    )
+    # Admin may activate any project, matching Admin hold/resume lifecycle access.
+    activated = client.post(f"/api/v1/projects/{project_id}/activate", headers=headers)
     assert activated.status_code == 200, activated.text
+    assert activated.json()["status"] == "ACTIVE"
 
     held = client.post(f"/api/v1/projects/{project_id}/hold", headers=headers)
     assert held.status_code == 200, held.text
