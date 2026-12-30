@@ -213,7 +213,7 @@ def create_project(
     if template is None or not template.is_active:
         raise HTTPException(status_code=422, detail="The selected project template is inactive")
 
-    coordinator = db.get(User, coordinator_id)
+    coordinator = db.scalar(select(User).where(User.id == coordinator_id).with_for_update())
     if (
         coordinator is None
         or not coordinator.is_active
@@ -347,7 +347,7 @@ def replace_project_coordinator(
         coordinator_id = uuid.UUID(body.coordinator_user_id)
     except ValueError:
         raise HTTPException(status_code=422, detail="Invalid Coordinator ID") from None
-    replacement_user = db.get(User, coordinator_id)
+    replacement_user = db.scalar(select(User).where(User.id == coordinator_id).with_for_update())
     if (
         replacement_user is None
         or not replacement_user.is_active

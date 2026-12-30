@@ -22,6 +22,7 @@ from app.models.identity import (
 )
 from app.models.project import (
     FolderAssignment,
+    Project,
     ProjectCoordinatorAssignment,
     ProjectFolder,
     ProjectMember,
@@ -288,6 +289,20 @@ def deactivate_user(
     db: Session = Depends(get_db),
 ) -> AdminUserLifecycleResponse:
     now = datetime.now(UTC)
+    # Lock affected projects before users, matching coordinator-transfer lock order.
+    coordinator_project_ids = db.scalars(
+        select(ProjectCoordinatorAssignment.project_id).where(
+            ProjectCoordinatorAssignment.coordinator_user_id == user_id,
+            ProjectCoordinatorAssignment.is_active.is_(True),
+        )
+    ).all()
+    if coordinator_project_ids:
+        db.scalars(
+            select(Project)
+            .where(Project.id.in_(coordinator_project_ids))
+            .order_by(Project.id)
+            .with_for_update()
+        ).all()
     user = db.scalar(select(User).where(User.id == user_id).with_for_update())
     if user is None:
         raise HTTPException(status_code=404, detail="User not found")
@@ -322,7 +337,9 @@ def deactivate_user(
             replacement_id = uuid.UUID(raw_id)
         except ValueError:
             raise HTTPException(status_code=422, detail="Invalid replacement Coordinator user ID") from None
-        replacement = db.get(User, replacement_id)
+        replacement = db.scalar(
+            select(User).where(User.id == replacement_id).with_for_update()
+        )
         if replacement is None or not replacement.is_active or replacement.id == user.id:
             raise HTTPException(status_code=422, detail="Replacement Coordinator must be another active user")
         has_role = db.scalar(select(UserSystemRole.user_id).join(
