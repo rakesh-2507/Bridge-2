@@ -4,7 +4,7 @@ import uuid
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -27,6 +27,8 @@ from app.schemas.project import (
     FolderAssignmentCreate,
     FolderAssignmentResponse,
     FolderAssignmentRevoke,
+    MemberFolderCreate,
+    MemberFolderRename,
     ProjectCoordinatorAssignmentResponse,
     ProjectCoordinatorReplace,
     ProjectCreate,
@@ -34,6 +36,7 @@ from app.schemas.project import (
     ProjectMemberLeaveResponse,
     ProjectMemberRemove,
     ProjectMemberResponse,
+    ProjectFolderResponse,
     ProjectResponse,
     ProjectRoleAssignmentCreate,
     ProjectRoleAssignmentResponse,
@@ -46,6 +49,73 @@ from app.services.project_setup import (
 )
 
 router = APIRouter(prefix="/projects", tags=["projects"])
+
+def _member_folder_access(
+    db: Session, project_id: uuid.UUID, folder_id: uuid.UUID, user: User
+) -> tuple[Project, ProjectMember, ProjectFolder]:
+    project = db.get(Project, project_id)
+    folder = db.scalar(
+        select(ProjectFolder)
+        .where(
+            ProjectFolder.id == folder_id,
+            ProjectFolder.project_id == project_id,
+            ProjectFolder.deleted_at.is_(None),
+        )
+        .with_for_update()
+    )
+    member = db.scalar(
+        select(ProjectMember).where(
+            ProjectMember.project_id == project_id,
+            ProjectMember.user_id == user.id,
+            ProjectMember.status == "ACTIVE",
+        )
+    )
+    if (
+        project is None
+        or folder is None
+        or member is None
+        or not _has_role(db, user.id, "PROJECT_MEMBER")
+    ):
+        raise HTTPException(status_code=404, detail="Folder not found")
+
+    ancestors = select(ProjectFolder.id, ProjectFolder.parent_folder_id).where(
+        ProjectFolder.id == folder.id,
+        ProjectFolder.project_id == project_id,
+        ProjectFolder.deleted_at.is_(None),
+    ).cte(name="member_folder_ancestors", recursive=True)
+    ancestors = ancestors.union(
+        select(ProjectFolder.id, ProjectFolder.parent_folder_id)
+        .join(ancestors, ProjectFolder.id == ancestors.c.parent_folder_id)
+        .where(
+            ProjectFolder.project_id == project_id,
+            ProjectFolder.deleted_at.is_(None),
+        )
+    )
+    assignment = db.scalar(
+        select(FolderAssignment.id)
+        .join(ancestors, ancestors.c.id == FolderAssignment.project_folder_id)
+        .where(
+            FolderAssignment.project_id == project_id,
+            FolderAssignment.project_member_id == member.id,
+            FolderAssignment.status == "ACTIVE",
+        )
+        .limit(1)
+    )
+    if assignment is None:
+        raise HTTPException(status_code=404, detail="Folder not found")
+    return project, member, folder
+
+
+def _folder_response(folder: ProjectFolder) -> ProjectFolderResponse:
+    return ProjectFolderResponse(
+        id=str(folder.id),
+        project_id=str(folder.project_id),
+        parent_folder_id=str(folder.parent_folder_id) if folder.parent_folder_id else None,
+        name=folder.name,
+        folder_source=folder.folder_source,
+        created_by=str(folder.created_by) if folder.created_by else None,
+    )
+
 
 
 def _has_role(db: Session, user_id: uuid.UUID, code: str) -> bool:
@@ -987,3 +1057,76 @@ def activate_project_endpoint(
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     db.refresh(project)
     return _project_response(db, project)
+
+
+@router.post(
+    "/{project_id}/folders",
+    response_model=ProjectFolderResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_member_folder(
+    project_id: uuid.UUID,
+    body: MemberFolderCreate,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> ProjectFolderResponse:
+    try:
+        parent_id = uuid.UUID(body.parent_folder_id)
+    except ValueError:
+        raise HTTPException(status_code=422, detail="Invalid parent folder ID") from None
+
+    project, _member, parent = _member_folder_access(db, project_id, parent_id, user)
+    if project.status != "ACTIVE":
+        raise HTTPException(status_code=409, detail="Member folders can only be created in active projects")
+
+    next_order = db.scalar(
+        select(func.coalesce(func.max(ProjectFolder.sort_order), 0)).where(
+            ProjectFolder.project_id == project.id,
+            ProjectFolder.parent_folder_id == parent.id,
+            ProjectFolder.deleted_at.is_(None),
+        )
+    )
+    folder = ProjectFolder(
+        project_id=project.id,
+        template_version_id=project.template_version_id,
+        parent_folder_id=parent.id,
+        name=body.name,
+        folder_source="MEMBER_CREATED",
+        template_folder_id=None,
+        created_by=user.id,
+        sort_order=next_order + 1,
+    )
+    db.add(folder)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Folder could not be created due to a conflict") from None
+    db.refresh(folder)
+    return _folder_response(folder)
+
+
+@router.patch(
+    "/{project_id}/folders/{folder_id}/name",
+    response_model=ProjectFolderResponse,
+)
+def rename_member_folder(
+    project_id: uuid.UUID,
+    folder_id: uuid.UUID,
+    body: MemberFolderRename,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> ProjectFolderResponse:
+    project, _member, folder = _member_folder_access(db, project_id, folder_id, user)
+    if project.status != "ACTIVE":
+        raise HTTPException(status_code=409, detail="Folders cannot be renamed in the current project state")
+    if folder.folder_source != "MEMBER_CREATED" or folder.created_by != user.id:
+        raise HTTPException(status_code=403, detail="Only the creator may rename a member-created folder")
+    folder.name = body.name
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Folder rename conflicts with another update") from None
+    db.refresh(folder)
+    return _folder_response(folder)
