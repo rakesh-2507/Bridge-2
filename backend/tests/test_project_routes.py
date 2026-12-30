@@ -1432,6 +1432,13 @@ def test_coordinator_can_hold_and_resume_project_schedule(api_data) -> None:
     assert schedule.duration_days == original_duration
     assert (schedule.planned_end_date - schedule.planned_start_date).days + 1 == original_duration
     assert (schedule.planned_end_date - datetime.now(UTC).date()).days + 1 == max(remaining, 1)
+    latest_end_date = max(
+        item.planned_end_date
+        for item in db.scalars(
+            select(FolderSchedule).where(FolderSchedule.project_id == uuid.UUID(project_id))
+        ).all()
+    )
+    assert resumed.json()["calculated_end_date"] == latest_end_date.isoformat()
 
 
 def test_project_hold_and_resume_reject_invalid_transitions(api_data) -> None:
