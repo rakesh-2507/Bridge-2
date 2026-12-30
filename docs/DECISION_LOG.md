@@ -28,7 +28,7 @@ This file records decisions confirmed during requirements and design discussions
 | D-022 | Dependencies | Finish-to-Start (FS) only for initial release; successor starts after all predecessors finish, plus configured lag if any | Confirmed |
 | D-023 | Project end date | Calculated from latest official folder end date | Confirmed |
 | D-024 | Hold/resume | Unfinished schedules preserve remaining duration | Confirmed |
-| D-025 | Completion | Coordinator reviews and confirms; no automatic completion | Confirmed |
+| D-025 | Completion | Coordinator explicitly reviews and confirms; no automatic completion. Completion is blocked unless calculated official project progress is exactly 100%. | Confirmed |
 | D-026 | Reopening | Coordinator can selectively reopen folders with reason and revised dates | Confirmed |
 | D-027 | Storage | File bytes external to PostgreSQL; metadata in database | Confirmed |
 | D-028 | File versions | Updating a document creates a new immutable version | Confirmed |
