@@ -966,6 +966,52 @@ def test_project_member_uploads_valid_file_and_rejects_invalid_file_independentl
     assert second_version.scan_status == "CLEAN"
     assert second_version.is_current is True
 
+    # Only CLEAN versions can be downloaded; historical CLEAN versions remain available.
+    download_url = (
+        f"/api/v1/projects/{project_id}/documents/{document.id}/versions/{version.id}/download"
+    )
+    historical_download = client.get(download_url, headers={"Authorization": f"Bearer {member_token}"})
+    assert historical_download.status_code == 200, historical_download.text
+    assert historical_download.content == (
+        settings.private_storage_path / version.storage_key[:2] / version.storage_key
+    ).read_bytes()
+    assert historical_download.headers["content-disposition"].startswith("attachment;")
+    assert historical_download.headers["x-content-type-options"] == "nosniff"
+    assert historical_download.headers["cache-control"] == "private, no-store"
+
+    current_download = client.get(
+        f"/api/v1/projects/{project_id}/documents/{document.id}/versions/{second_version.id}/download",
+        headers={"Authorization": f"Bearer {member_token}"},
+    )
+    assert current_download.status_code == 200, current_download.text
+
+    coordinator_download = client.get(download_url, headers=coordinator_headers)
+    assert coordinator_download.status_code == 200, coordinator_download.text
+
+    # An infected version is never downloadable and does not replace the CLEAN current version.
+    infected_upload = client.post(
+        f"/api/v1/projects/{project_id}/documents/{document.id}/versions",
+        headers={"Authorization": f"Bearer {member_token}"},
+        files={"file": ("infected.pdf", b"%PDF-1.7\\ninfected", "application/pdf")},
+    )
+    assert infected_upload.status_code == 200, infected_upload.text
+    infected_version_id = uuid.UUID(infected_upload.json()["version_id"])
+    record_scan_result(
+        db,
+        infected_version_id,
+        scan_status="INFECTED",
+        scanner_identifier="test-scanner",
+        scanner_version="1.0",
+        scan_result_code="MALWARE_DETECTED",
+    )
+    db.commit()
+    infected_download = client.get(
+        f"/api/v1/projects/{project_id}/documents/{document.id}/versions/{infected_version_id}/download",
+        headers={"Authorization": f"Bearer {member_token}"},
+    )
+    assert infected_download.status_code == 404
+    assert db.get(DocumentVersion, second_version_id).is_current is True
+
     # Unassigned organization users cannot upload into a project folder.
     data["outsider"].password_hash = hash_password("Api-Test-Password-42")
     db.commit()

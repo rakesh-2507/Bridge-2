@@ -1,12 +1,15 @@
 """Project creation, membership, work allocation, and activation endpoints."""
 
 import hashlib
+import re
 import uuid
 from datetime import UTC, datetime
 from pathlib import PurePath
 from typing import Annotated
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
+from fastapi.responses import StreamingResponse
 from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
@@ -1374,3 +1377,86 @@ def upload_document_version(
             "message": "This version could not be stored; retry the upload",
         }
 
+
+
+
+@router.get(
+    "/{project_id}/documents/{document_id}/versions/{version_id}/download",
+    response_class=StreamingResponse,
+)
+def download_document_version(
+    project_id: uuid.UUID,
+    document_id: uuid.UUID,
+    version_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> StreamingResponse:
+    """Stream a CLEAN document version to an authorized project user."""
+    document = db.scalar(
+        select(Document).where(
+            Document.id == document_id,
+            Document.project_id == project_id,
+            Document.deleted_at.is_(None),
+        )
+    )
+    if document is None:
+        raise HTTPException(status_code=404, detail="Document not found")
+
+    version = db.scalar(
+        select(DocumentVersion).where(
+            DocumentVersion.id == version_id,
+            DocumentVersion.document_id == document.id,
+        )
+    )
+    if version is None:
+        raise HTTPException(status_code=404, detail="Document version not found")
+
+    is_admin = _has_role(db, user.id, "ADMIN")
+    is_coordinator = _has_role(db, user.id, "COORDINATOR") and db.scalar(
+        select(ProjectCoordinatorAssignment.id).where(
+            ProjectCoordinatorAssignment.project_id == project_id,
+            ProjectCoordinatorAssignment.coordinator_user_id == user.id,
+            ProjectCoordinatorAssignment.is_active.is_(True),
+        )
+    ) is not None
+    if not is_admin and not is_coordinator:
+        _member_folder_access(db, project_id, document.folder_id, user)
+
+    # Hide quarantined and infected versions, including their scan state, from download callers.
+    if version.scan_status != "CLEAN":
+        raise HTTPException(status_code=404, detail="Document version not found")
+    if version.bytes_deleted_at is not None:
+        raise HTTPException(status_code=410, detail="Document bytes are no longer available")
+
+    storage = LocalFileStorage(settings.private_storage_path)
+    try:
+        stream = storage.open(version.storage_key)
+    except (OSError, ValueError):
+        raise HTTPException(status_code=404, detail="Document file not found") from None
+
+    filename = PurePath(version.original_filename.replace("\\", "/")).name
+    filename = "".join(character for character in filename if ord(character) >= 32 and ord(character) != 127)
+    if not filename:
+        filename = "download"
+    ascii_filename = re.sub(r"[^A-Za-z0-9._-]", "_", filename).strip("._") or "download"
+    content_disposition = (
+        f'attachment; filename="{ascii_filename}"; '
+        f"filename*=UTF-8''{quote(filename, safe='')}"
+    )
+
+    def stream_chunks():
+        try:
+            while chunk := stream.read(1024 * 1024):
+                yield chunk
+        finally:
+            stream.close()
+
+    return StreamingResponse(
+        stream_chunks(),
+        media_type=version.detected_mime_type,
+        headers={
+            "Content-Disposition": content_disposition,
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "private, no-store",
+        },
+    )
