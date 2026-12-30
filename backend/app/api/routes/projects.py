@@ -780,6 +780,121 @@ def assign_member_to_folder(
     )
 
 
+@router.post(
+    "/{project_id}/folders/{folder_id}/assignments/{assignment_id}/revoke",
+    response_model=FolderAssignmentResponse,
+)
+def revoke_folder_assignment(
+    project_id: uuid.UUID,
+    folder_id: uuid.UUID,
+    assignment_id: uuid.UUID,
+    body: FolderAssignmentRevoke,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> FolderAssignmentResponse:
+    project = _coordinator_project(db, project_id, user)
+    if project.status not in {"DRAFT", "ACTIVE"}:
+        raise HTTPException(status_code=409, detail="Project does not accept assignment changes")
+    folder = db.scalar(
+        select(ProjectFolder)
+        .where(
+            ProjectFolder.id == folder_id,
+            ProjectFolder.project_id == project.id,
+            ProjectFolder.deleted_at.is_(None),
+        )
+        .with_for_update()
+    )
+    if folder is None:
+        raise HTTPException(status_code=404, detail="Folder not found")
+    assignment = db.scalar(
+        select(FolderAssignment)
+        .where(
+            FolderAssignment.id == assignment_id,
+            FolderAssignment.project_id == project.id,
+            FolderAssignment.project_folder_id == folder.id,
+            FolderAssignment.status == "ACTIVE",
+        )
+        .with_for_update()
+    )
+    if assignment is None:
+        raise HTTPException(status_code=404, detail="Active folder assignment not found")
+
+    active_assignments = db.scalars(
+        select(FolderAssignment)
+        .where(
+            FolderAssignment.project_id == project.id,
+            FolderAssignment.project_folder_id == folder.id,
+            FolderAssignment.status == "ACTIVE",
+        )
+        .with_for_update()
+    ).all()
+    if folder.folder_source == "TEMPLATE" and len(active_assignments) <= 1:
+        raise HTTPException(
+            status_code=409,
+            detail="An official folder must retain at least one active direct assignee",
+        )
+
+    replacement = None
+    if assignment.is_key_person:
+        if not body.replacement_key_person_member_id:
+            raise HTTPException(
+                status_code=409,
+                detail="A replacement Key Person is required before revoking this assignment",
+            )
+        try:
+            replacement_member_id = uuid.UUID(body.replacement_key_person_member_id)
+        except ValueError:
+            raise HTTPException(status_code=422, detail="Invalid replacement member ID") from None
+        replacement = db.scalar(
+            select(FolderAssignment)
+            .join(ProjectMember, ProjectMember.id == FolderAssignment.project_member_id)
+            .join(User, User.id == ProjectMember.user_id)
+            .join(UserSystemRole, UserSystemRole.user_id == User.id)
+            .join(SystemRole, SystemRole.id == UserSystemRole.role_id)
+            .where(
+                FolderAssignment.project_id == project.id,
+                FolderAssignment.project_folder_id == folder.id,
+                FolderAssignment.project_member_id == replacement_member_id,
+                FolderAssignment.status == "ACTIVE",
+                FolderAssignment.is_key_person.is_(False),
+                ProjectMember.status == "ACTIVE",
+                User.is_active.is_(True),
+                SystemRole.code == "PROJECT_MEMBER",
+            )
+            .with_for_update()
+        )
+        if replacement is None:
+            raise HTTPException(
+                status_code=422,
+                detail="Replacement must be another active direct assignee of this exact folder",
+            )
+        assignment.is_key_person = False
+        db.flush()
+        replacement.is_key_person = True
+    elif body.replacement_key_person_member_id:
+        raise HTTPException(
+            status_code=422,
+            detail="A replacement Key Person is only accepted when revoking the current Key Person",
+        )
+
+    assignment.status = "REVOKED"
+    assignment.ended_at = datetime.now(UTC)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Folder assignment changed concurrently") from None
+    db.refresh(assignment)
+    return FolderAssignmentResponse(
+        id=str(assignment.id),
+        project_id=str(assignment.project_id),
+        project_folder_id=str(assignment.project_folder_id),
+        project_member_id=str(assignment.project_member_id),
+        is_key_person=assignment.is_key_person,
+        status=assignment.status,
+    )
+
+
 @router.put(
     "/{project_id}/folders/{folder_id}/key-person",
     response_model=FolderAssignmentResponse,
