@@ -1,5 +1,5 @@
-from collections.abc import Generator
 import uuid
+from collections.abc import Generator
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -297,7 +297,7 @@ def test_list_sessions_marks_current_session_and_hides_revoked(
 def test_revoke_session_only_allows_own_session(
     client: TestClient, admin_user: User, test_db: Session
 ) -> None:
-    _login(client)
+    first = _login(client)
     first_session = test_db.scalar(
         select(AuthSession).where(AuthSession.user_id == admin_user.id)
     )
