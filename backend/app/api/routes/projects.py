@@ -1509,8 +1509,17 @@ def restore_document(
     if deleted_at > now or deleted_at < now - timedelta(days=90):
         raise HTTPException(status_code=409, detail="Document is outside the 90-day restore period")
 
-    project = db.get(Project, project_id)
-    folder = db.get(ProjectFolder, document.folder_id)
+    project = db.scalar(
+        select(Project).where(Project.id == project_id).with_for_update()
+    )
+    folder = db.scalar(
+        select(ProjectFolder)
+        .where(
+            ProjectFolder.id == document.folder_id,
+            ProjectFolder.project_id == project_id,
+        )
+        .with_for_update()
+    )
     if (
         project is None
         or project.status == "CANCELLED"

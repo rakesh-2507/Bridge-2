@@ -133,7 +133,7 @@ class DocumentRestoreAudit(Base):
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
     document_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("documents.id", ondelete="RESTRICT"), nullable=False
+        nullable=False
     )
     project_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("projects.id", ondelete="RESTRICT"), nullable=False
@@ -152,6 +152,12 @@ class DocumentRestoreAudit(Base):
     prior_deletion_reason: Mapped[str] = mapped_column(Text, nullable=False)
 
     __table_args__ = (
+        ForeignKeyConstraint(
+            ["project_id", "document_id"],
+            ["documents.project_id", "documents.id"],
+            ondelete="RESTRICT",
+            name="fk_document_restore_audit_project_document",
+        ),
         CheckConstraint("length(trim(restore_reason)) > 0", name="ck_document_restore_reason_nonblank"),
         CheckConstraint("length(trim(prior_deletion_reason)) > 0", name="ck_document_restore_prior_reason_nonblank"),
         Index("ix_document_restore_audits_document_time", "document_id", "restored_at"),

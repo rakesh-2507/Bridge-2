@@ -1229,6 +1229,16 @@ def test_project_member_uploads_valid_file_and_rejects_invalid_file_independentl
     document.deleted_at = deleted_at
     db.commit()
 
+    from unittest.mock import patch
+
+    with patch.object(LocalFileStorage, "open", side_effect=FileNotFoundError):
+        missing_bytes_restore = client.post(
+            f"/api/v1/projects/{project_id}/documents/{document.id}/restore",
+            headers={"Authorization": f"Bearer {admin_token}"},
+            json={"reason": "Restore with missing bytes"},
+        )
+    assert missing_bytes_restore.status_code == 409
+
     member_restore = client.post(
         f"/api/v1/projects/{project_id}/documents/{document.id}/restore",
         headers={"Authorization": f"Bearer {member_token}"},
