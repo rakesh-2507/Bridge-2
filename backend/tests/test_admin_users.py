@@ -2,6 +2,7 @@
 
 import uuid
 from collections.abc import Generator
+from datetime import date
 
 import pytest
 from fastapi.testclient import TestClient
@@ -14,6 +15,15 @@ from app.db.base import Base
 from app.db.dependencies import get_db
 from app.main import app
 from app.models.identity import AuthSession, SystemRole, User, UserLifecycleAudit, UserSystemRole
+from app.models.project import (
+    FolderAssignment,
+    Project,
+    ProjectFolder,
+    ProjectMember,
+    ProjectTemplate,
+    TemplateFolder,
+    TemplateVersion,
+)
 
 
 @pytest.fixture
@@ -243,6 +253,87 @@ def test_admin_can_list_system_roles(client: TestClient, admin_user: User) -> No
     }
 
 
+
+def _create_folder_lifecycle_fixture(
+    test_db: Session, admin_user: User
+) -> tuple[User, User, ProjectFolder, ProjectMember, ProjectMember]:
+    member_role = test_db.scalar(select(SystemRole).where(SystemRole.code == "PROJECT_MEMBER"))
+    assert member_role is not None
+    departing_user = User(
+        full_name="Departing Member",
+        email="departing-member@example.test",
+        password_hash=hash_password("Departing-Password-42"),
+        is_active=True,
+    )
+    replacement_user = User(
+        full_name="Replacement Member",
+        email="replacement-member@example.test",
+        password_hash=hash_password("Replacement-Password-42"),
+        is_active=True,
+    )
+    test_db.add_all([departing_user, replacement_user])
+    test_db.flush()
+    test_db.add_all([
+        UserSystemRole(user_id=departing_user.id, role_id=member_role.id),
+        UserSystemRole(user_id=replacement_user.id, role_id=member_role.id),
+    ])
+    template = ProjectTemplate(name="Lifecycle Template", created_by=admin_user.id)
+    test_db.add(template)
+    test_db.flush()
+    version = TemplateVersion(
+        template_id=template.id, version_number=1, status="PUBLISHED"
+    )
+    test_db.add(version)
+    test_db.flush()
+    template_folder = TemplateFolder(
+        template_version_id=version.id, name="Official Folder", sort_order=1
+    )
+    test_db.add(template_folder)
+    test_db.flush()
+    project = Project(
+        project_code=f"LIFE-{uuid.uuid4().hex[:8]}",
+        name="Lifecycle Project",
+        template_version_id=version.id,
+        start_date=date(2027, 1, 1),
+        status="ACTIVE",
+        created_by=admin_user.id,
+    )
+    test_db.add(project)
+    test_db.flush()
+    folder = ProjectFolder(
+        project_id=project.id,
+        template_version_id=version.id,
+        name="Official Folder",
+        folder_source="TEMPLATE",
+        template_folder_id=template_folder.id,
+    )
+    departing_member = ProjectMember(
+        project_id=project.id, user_id=departing_user.id, status="ACTIVE"
+    )
+    replacement_member = ProjectMember(
+        project_id=project.id, user_id=replacement_user.id, status="ACTIVE"
+    )
+    test_db.add_all([folder, departing_member, replacement_member])
+    test_db.flush()
+    test_db.add_all([
+        FolderAssignment(
+            project_id=project.id,
+            project_folder_id=folder.id,
+            project_member_id=departing_member.id,
+            status="ACTIVE",
+            is_key_person=True,
+        ),
+        FolderAssignment(
+            project_id=project.id,
+            project_folder_id=folder.id,
+            project_member_id=replacement_member.id,
+            status="ACTIVE",
+            is_key_person=False,
+        ),
+    ])
+    test_db.commit()
+    return departing_user, replacement_user, folder, departing_member, replacement_member
+
 def test_admin_can_deactivate_and_reactivate_user_without_restoring_assignments(
     client: TestClient, admin_user: User, test_db: Session
 ) -> None:
@@ -297,3 +388,57 @@ def test_user_lifecycle_requires_nonblank_reason(
     response = client.post(f"/api/v1/admin/users/{created.json()['id']}/deactivate",
                            headers=_admin_headers(client), json={"reason": "   "})
     assert response.status_code == 422
+
+
+def test_admin_deactivation_requires_and_assigns_replacement_key_person(
+    client: TestClient, admin_user: User, test_db: Session
+) -> None:
+    departing_user, _, folder, departing_member, replacement_member = (
+        _create_folder_lifecycle_fixture(test_db, admin_user)
+    )
+    headers = _admin_headers(client)
+    url = f"/api/v1/admin/users/{departing_user.id}/deactivate"
+
+    missing = client.post(url, headers=headers, json={"reason": "Employment ended"})
+    assert missing.status_code == 409
+    assert test_db.get(User, departing_user.id).is_active is True
+
+    deactivated = client.post(url, headers=headers, json={
+        "reason": "Employment ended",
+        "key_person_replacements": {str(folder.id): str(replacement_member.id)},
+    })
+    assert deactivated.status_code == 200
+    assert test_db.get(User, departing_user.id).is_active is False
+    assert test_db.get(ProjectMember, departing_member.id).status == "REMOVED"
+    assignments = test_db.scalars(
+        select(FolderAssignment).where(FolderAssignment.project_folder_id == folder.id)
+    ).all()
+    active_assignments = [item for item in assignments if item.status == "ACTIVE"]
+    assert len(active_assignments) == 1
+    assert active_assignments[0].project_member_id == replacement_member.id
+    assert active_assignments[0].is_key_person is True
+
+
+def test_admin_deactivation_rejects_removal_of_last_official_folder_assignee(
+    client: TestClient, admin_user: User, test_db: Session
+) -> None:
+    departing_user, _, folder, _, replacement_member = (
+        _create_folder_lifecycle_fixture(test_db, admin_user)
+    )
+    replacement_assignment = test_db.scalar(
+        select(FolderAssignment).where(
+            FolderAssignment.project_folder_id == folder.id,
+            FolderAssignment.project_member_id == replacement_member.id,
+        )
+    )
+    assert replacement_assignment is not None
+    test_db.delete(replacement_assignment)
+    test_db.commit()
+
+    response = client.post(
+        f"/api/v1/admin/users/{departing_user.id}/deactivate",
+        headers=_admin_headers(client),
+        json={"reason": "Employment ended"},
+    )
+    assert response.status_code == 409
+    assert test_db.get(User, departing_user.id).is_active is True
