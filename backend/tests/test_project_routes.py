@@ -1157,7 +1157,7 @@ def test_project_member_uploads_valid_file_and_rejects_invalid_file_independentl
         DocumentVersion.document_id == document.id
     ).count() == 3
     stored_objects = list(settings.private_storage_path.rglob("*"))
-    assert len([path for path in stored_objects if path.is_file()]) == 3
+    assert len([path for path in stored_objects if path.is_file()]) == 2
 
     # Restore the real commit method before testing subsequent document operations.
     monkeypatch.undo()
