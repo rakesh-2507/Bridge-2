@@ -907,7 +907,7 @@ def test_project_member_uploads_valid_file_and_rejects_invalid_file_independentl
     monkeypatch.setattr(settings, "max_upload_files_per_batch", 1)
     limited = client.post(
         f"/api/v1/projects/{project_id}/folders/{folder.id}/documents",
-        headers={"Authorization": f"Bearer {member_headers['Authorization']}"},
+        headers={"Authorization": f"Bearer {member_token}"},
         files=[
             ("files", ("one.pdf", b"%PDF-1.7\\none", "application/pdf")),
             ("files", ("two.pdf", b"%PDF-1.7\\ntwo", "application/pdf")),
@@ -929,7 +929,7 @@ def test_project_member_uploads_valid_file_and_rejects_invalid_file_independentl
     monkeypatch.setattr(LocalFileStorage, "store", fail_store)
     failed = client.post(
         f"/api/v1/projects/{project_id}/folders/{folder.id}/documents",
-        headers=member_headers,
+        headers={"Authorization": f"Bearer {member_token}"},
         files=[("files", ("retry.pdf", b"%PDF-1.7\\nretry", "application/pdf"))],
     )
     assert failed.status_code == 200, failed.text
