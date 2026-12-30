@@ -1858,6 +1858,12 @@ def test_overdue_folder_lock_and_delay_request_history(api_data) -> None:
         json={"percentage": 25, "note": "Attempt while overdue"},
     )
     assert locked_progress.status_code == 409
+    locked_folder_create = client.post(
+        f"/api/v1/projects/{project_id}/folders",
+        headers=member_headers,
+        json={"parent_folder_id": str(folder.id), "name": "Blocked child folder"},
+    )
+    assert locked_folder_create.status_code == 409
 
     locked_upload = client.post(
         f"/api/v1/projects/{project_id}/folders/{folder.id}/documents",
@@ -1950,6 +1956,12 @@ def test_overdue_folder_lock_and_delay_request_history(api_data) -> None:
     )
     assert rejected.status_code == 200, rejected.text
     assert rejected.json()["status"] == "REJECTED"
+    still_locked = client.patch(
+        progress_url,
+        headers=member_headers,
+        json={"percentage": 50, "note": "Still locked after rejection"},
+    )
+    assert still_locked.status_code == 409
 
     third_request = client.post(
         request_url,
