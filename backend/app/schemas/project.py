@@ -1,6 +1,7 @@
 """Project API request and response schemas."""
 
 from datetime import date, datetime
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -214,13 +215,13 @@ class FolderProgressResponse(BaseModel):
 
 
 class FolderProgressAuditResponse(BaseModel):
-    id: str
-    project_id: str
-    project_folder_id: str
+    id: UUID
+    project_id: UUID
+    project_folder_id: UUID
     from_percentage: int
     to_percentage: int
     note: str
-    actor_user_id: str
+    actor_user_id: UUID
     occurred_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
