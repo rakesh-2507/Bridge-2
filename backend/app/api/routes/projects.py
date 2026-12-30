@@ -1604,6 +1604,278 @@ def list_folder_progress_history(
     ).all()
 
 
+
+@router.post(
+    "/{project_id}/folders/{folder_id}/delay-requests",
+    response_model=FolderDelayRequestResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def submit_folder_delay_request(
+    project_id: uuid.UUID,
+    folder_id: uuid.UUID,
+    body: FolderDelayRequestCreate,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> FolderDelayRequestResponse:
+    """Allow only an overdue official folder's active Key Person to explain the delay."""
+    project, member, folder = _member_folder_access(db, project_id, folder_id, user)
+    if project.status != "ACTIVE":
+        raise HTTPException(status_code=409, detail="Delay requests require an active project")
+    if folder.folder_source != "TEMPLATE":
+        raise HTTPException(status_code=404, detail="Official folder not found")
+    if not _is_folder_key_person(db, project.id, folder.id, member.id):
+        raise HTTPException(status_code=403, detail="Only this folder's active Key Person may submit a delay request")
+
+    child_folder = aliased(ProjectFolder)
+    has_official_children = db.scalar(
+        select(child_folder.id).where(
+            child_folder.project_id == project.id,
+            child_folder.parent_folder_id == folder.id,
+            child_folder.folder_source == "TEMPLATE",
+            child_folder.deleted_at.is_(None),
+        ).limit(1)
+    )
+    if has_official_children is not None:
+        raise HTTPException(status_code=409, detail="Delay requests must be submitted for an official leaf folder")
+
+    schedule = db.scalar(
+        select(FolderSchedule)
+        .where(
+            FolderSchedule.project_id == project.id,
+            FolderSchedule.project_folder_id == folder.id,
+        )
+        .with_for_update()
+    )
+    today = datetime.now(UTC).date()
+    if schedule is None or schedule.progress_percentage >= 100 or schedule.planned_end_date >= today:
+        raise HTTPException(status_code=409, detail="A delay request is allowed only for an incomplete overdue folder")
+
+    request = FolderDelayRequest(
+        project_id=project.id,
+        project_folder_id=folder.id,
+        submitted_by=user.id,
+        explanation=body.explanation,
+    )
+    db.add(request)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="This folder already has a pending delay request") from None
+    db.refresh(request)
+    return request
+
+
+@router.get(
+    "/{project_id}/folders/{folder_id}/delay-requests",
+    response_model=list[FolderDelayRequestResponse],
+)
+def list_folder_delay_requests(
+    project_id: uuid.UUID,
+    folder_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[FolderDelayRequestResponse]:
+    _project, _member, _folder = _member_folder_access(db, project_id, folder_id, user)
+    return db.scalars(
+        select(FolderDelayRequest)
+        .where(
+            FolderDelayRequest.project_id == project_id,
+            FolderDelayRequest.project_folder_id == folder_id,
+        )
+        .order_by(FolderDelayRequest.submitted_at, FolderDelayRequest.id)
+    ).all()
+
+
+@router.get(
+    "/{project_id}/delay-requests",
+    response_model=list[FolderDelayRequestResponse],
+)
+def list_project_delay_requests(
+    project_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[FolderDelayRequestResponse]:
+    _lifecycle_project(db, project_id, user)
+    return db.scalars(
+        select(FolderDelayRequest)
+        .where(FolderDelayRequest.project_id == project_id)
+        .order_by(FolderDelayRequest.submitted_at, FolderDelayRequest.id)
+    ).all()
+
+
+@router.post(
+    "/{project_id}/delay-requests/{request_id}/approve",
+    response_model=FolderDelayRequestResponse,
+)
+def approve_folder_delay_request(
+    project_id: uuid.UUID,
+    request_id: uuid.UUID,
+    body: FolderDelayRequestDecision,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> FolderDelayRequestResponse:
+    """Approve a delay, revise its dates, and propagate Finish-to-Start schedule constraints."""
+    project = _lifecycle_project(db, project_id, user)
+    if project.status != "ACTIVE":
+        raise HTTPException(status_code=409, detail="Delay requests can only be approved in active projects")
+    request = db.scalar(
+        select(FolderDelayRequest)
+        .where(
+            FolderDelayRequest.id == request_id,
+            FolderDelayRequest.project_id == project.id,
+        )
+        .with_for_update()
+    )
+    if request is None:
+        raise HTTPException(status_code=404, detail="Delay request not found")
+    if request.status != "PENDING":
+        raise HTTPException(status_code=409, detail="Delay request has already been decided")
+
+    today = datetime.now(UTC).date()
+    if body.revised_end_date <= today:
+        raise HTTPException(status_code=422, detail="Revised end date must be in the future")
+    folder = db.get(ProjectFolder, request.project_folder_id)
+    if folder is None or folder.deleted_at is not None or folder.folder_source != "TEMPLATE":
+        raise HTTPException(status_code=409, detail="The official folder is no longer available")
+
+    schedules = db.scalars(
+        select(FolderSchedule)
+        .where(FolderSchedule.project_id == project.id)
+        .order_by(FolderSchedule.project_folder_id)
+        .with_for_update()
+    ).all()
+    schedule_by_folder = {item.project_folder_id: item for item in schedules}
+    target = schedule_by_folder.get(folder.id)
+    if target is None or target.progress_percentage >= 100 or target.planned_end_date >= today:
+        raise HTTPException(status_code=409, detail="The folder is no longer overdue and incomplete")
+    if body.revised_start_date < project.start_date:
+        raise HTTPException(status_code=422, detail="Revised start date cannot precede the project start date")
+
+    dependencies = db.scalars(
+        select(ScheduleDependency)
+        .where(ScheduleDependency.project_id == project.id)
+        .order_by(ScheduleDependency.predecessor_folder_id, ScheduleDependency.successor_folder_id)
+    ).all()
+    incoming = [item for item in dependencies if item.successor_folder_id == folder.id]
+    for dependency in incoming:
+        predecessor = schedule_by_folder.get(dependency.predecessor_folder_id)
+        if predecessor is not None:
+            earliest_start = predecessor.planned_end_date + timedelta(days=dependency.lag_days + 1)
+            if body.revised_start_date < earliest_start:
+                raise HTTPException(
+                    status_code=409,
+                    detail="Revised dates violate a predecessor Finish-to-Start dependency",
+                )
+
+    target.planned_start_date = body.revised_start_date
+    target.planned_end_date = body.revised_end_date
+    target.duration_days = (body.revised_end_date - body.revised_start_date).days + 1
+    target.schedule_state = "PLANNED" if body.revised_start_date > today else "AVAILABLE"
+
+    outgoing_by_predecessor: dict[uuid.UUID, list[ScheduleDependency]] = {}
+    for dependency in dependencies:
+        outgoing_by_predecessor.setdefault(dependency.predecessor_folder_id, []).append(dependency)
+    queue = [folder.id]
+    processed_edges = 0
+    while queue:
+        predecessor_id = queue.pop(0)
+        predecessor = schedule_by_folder.get(predecessor_id)
+        if predecessor is None:
+            continue
+        for dependency in outgoing_by_predecessor.get(predecessor_id, []):
+            successor = schedule_by_folder.get(dependency.successor_folder_id)
+            if successor is None:
+                continue
+            earliest_start = predecessor.planned_end_date + timedelta(days=dependency.lag_days + 1)
+            if successor.planned_start_date < earliest_start:
+                shift_days = (earliest_start - successor.planned_start_date).days
+                successor.planned_start_date += timedelta(days=shift_days)
+                successor.planned_end_date += timedelta(days=shift_days)
+                successor.schedule_state = (
+                    "PLANNED" if successor.planned_start_date > today else "AVAILABLE"
+                )
+                successor.duration_days = (
+                    successor.planned_end_date - successor.planned_start_date
+                ).days + 1
+                queue.append(successor.project_folder_id)
+            processed_edges += 1
+            if processed_edges > len(dependencies) * max(1, len(schedules)):
+                raise HTTPException(status_code=409, detail="Schedule dependencies contain a cycle")
+
+    parent_id = folder.parent_folder_id
+    while parent_id is not None:
+        parent_schedule = schedule_by_folder.get(parent_id)
+        parent_folder = db.get(ProjectFolder, parent_id)
+        if parent_schedule is None or parent_folder is None:
+            break
+        child_schedules = [
+            item for item in schedules
+            if (child := db.get(ProjectFolder, item.project_folder_id)) is not None
+            and child.parent_folder_id == parent_id
+            and child.deleted_at is None
+        ]
+        if child_schedules:
+            parent_schedule.planned_start_date = min(item.planned_start_date for item in child_schedules)
+            parent_schedule.planned_end_date = max(item.planned_end_date for item in child_schedules)
+            parent_schedule.duration_days = (
+                parent_schedule.planned_end_date - parent_schedule.planned_start_date
+            ).days + 1
+        parent_id = parent_folder.parent_folder_id
+
+    project.calculated_end_date = max(item.planned_end_date for item in schedules)
+    request.status = "APPROVED"
+    request.decided_by = user.id
+    request.decision_note = body.decision_note
+    request.decided_at = datetime.now(UTC)
+    request.revised_start_date = body.revised_start_date
+    request.revised_end_date = body.revised_end_date
+    try:
+        db.commit()
+    except SQLAlchemyError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Delay request could not be approved") from None
+    db.refresh(request)
+    return request
+
+
+@router.post(
+    "/{project_id}/delay-requests/{request_id}/reject",
+    response_model=FolderDelayRequestResponse,
+)
+def reject_folder_delay_request(
+    project_id: uuid.UUID,
+    request_id: uuid.UUID,
+    body: FolderDelayRequestReject,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> FolderDelayRequestResponse:
+    _lifecycle_project(db, project_id, user)
+    request = db.scalar(
+        select(FolderDelayRequest)
+        .where(
+            FolderDelayRequest.id == request_id,
+            FolderDelayRequest.project_id == project_id,
+        )
+        .with_for_update()
+    )
+    if request is None:
+        raise HTTPException(status_code=404, detail="Delay request not found")
+    if request.status != "PENDING":
+        raise HTTPException(status_code=409, detail="Delay request has already been decided")
+    request.status = "REJECTED"
+    request.decided_by = user.id
+    request.decision_note = body.decision_note
+    request.decided_at = datetime.now(UTC)
+    try:
+        db.commit()
+    except SQLAlchemyError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Delay request could not be rejected") from None
+    db.refresh(request)
+    return request
+
+
 @router.post(
     "/{project_id}/folders",
     response_model=ProjectFolderResponse,
