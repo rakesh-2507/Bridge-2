@@ -1,8 +1,6 @@
 """API tests for project creation, membership, work allocation, and activation."""
 
 from collections.abc import Generator
-from datetime import date
-
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, select
@@ -16,7 +14,6 @@ from app.main import app
 from app.models.identity import SystemRole, User, UserSystemRole
 from app.models.project import (
     FolderAssignment,
-    Project,
     ProjectFolder,
     ProjectTemplate,
     TemplateFolder,
@@ -44,10 +41,16 @@ def api_data() -> Generator[tuple[TestClient, Session, dict[str, object]], None,
         "coordinator": User(full_name="Coordinator", email="api-coord@example.test", password_hash="x"),
         "member": User(full_name="Member", email="api-member@example.test", password_hash="x"),
         "outsider": User(full_name="Outsider", email="api-outsider@example.test", password_hash="x"),
+        "member2": User(full_name="Member Two", email="api-member2@example.test", password_hash="x"),
     }
     db.add_all(users.values())
     db.flush()
-    for key, code in (("admin", "ADMIN"), ("coordinator", "COORDINATOR"), ("member", "PROJECT_MEMBER")):
+    for key, code in (
+        ("admin", "ADMIN"),
+        ("coordinator", "COORDINATOR"),
+        ("member", "PROJECT_MEMBER"),
+        ("member2", "PROJECT_MEMBER"),
+    ):
         db.add(UserSystemRole(user_id=users[key].id, role_id=roles[code].id))
     template = ProjectTemplate(name="API Template", created_by=users["admin"].id)
     db.add(template)
@@ -93,19 +96,6 @@ def api_data() -> Generator[tuple[TestClient, Session, dict[str, object]], None,
     engine.dispose()
 
 
-def login(client: TestClient, email: str) -> dict[str, str]:
-    response = client.post("/api/v1/auth/login", json={"email": email, "password": "unused"})
-    assert response.status_code == 401
-    return {}
-
-
-def auth_headers(client: TestClient, user: User) -> dict[str, str]:
-    from app.core.security import hash_password
-
-    user.password_hash = hash_password("Api-Test-Password-42")
-    return {}
-
-
 def test_admin_creates_project_from_published_template(api_data) -> None:
     client, db, data = api_data
     from app.core.security import hash_password
@@ -131,7 +121,7 @@ def test_admin_creates_project_from_published_template(api_data) -> None:
     result = response.json()
     assert result["status"] == "DRAFT"
     assert result["calculated_end_date"] == "2027-01-05"
-    assert db.scalar(select(ProjectFolder).where(ProjectFolder.project_id == result["id"])) is not None
+    assert db.scalar(select(ProjectFolder).where(ProjectFolder.project_id == __import__("uuid").UUID(result["id"]))) is not None
 
 
 def test_coordinator_adds_member_assigns_work_role_and_activates(api_data) -> None:
@@ -220,3 +210,77 @@ def test_project_member_cannot_manage_membership(api_data) -> None:
     assert denied.status_code == 404
 
 
+
+
+
+def test_coordinator_can_add_direct_assignee_and_replace_key_person(api_data) -> None:
+    client, db, data = api_data
+    from app.core.security import hash_password
+
+    for key in ("admin", "coordinator", "member", "member2"):
+        data[key].password_hash = hash_password("Api-Test-Password-42")
+    db.commit()
+    admin_token = client.post(
+        "/api/v1/auth/login",
+        json={"email": data["admin"].email, "password": "Api-Test-Password-42"},
+    ).json()["access_token"]
+    created = client.post(
+        "/api/v1/projects",
+        headers={"Authorization": f"Bearer {admin_token}"},
+        json={
+            "project_code": "API-004",
+            "name": "Folder Assignment Project",
+            "template_version_id": str(data["template_version"].id),
+            "start_date": "2027-04-01",
+            "coordinator_user_id": str(data["coordinator"].id),
+        },
+    )
+    assert created.status_code == 201, created.text
+    project_id = created.json()["id"]
+    coordinator_token = client.post(
+        "/api/v1/auth/login",
+        json={"email": data["coordinator"].email, "password": "Api-Test-Password-42"},
+    ).json()["access_token"]
+    headers = {"Authorization": f"Bearer {coordinator_token}"}
+    first_member = client.post(
+        f"/api/v1/projects/{project_id}/members",
+        headers=headers,
+        json={"user_id": str(data["member"].id)},
+    )
+    second_member = client.post(
+        f"/api/v1/projects/{project_id}/members",
+        headers=headers,
+        json={"user_id": str(data["member2"].id)},
+    )
+    assert first_member.status_code == second_member.status_code == 201
+    role = client.post(
+        f"/api/v1/projects/{project_id}/role-assignments",
+        headers=headers,
+        json={
+            "project_member_id": first_member.json()["id"],
+            "template_work_role_id": str(data["work_role"].id),
+        },
+    )
+    assert role.status_code == 201, role.text
+    folder = db.scalar(select(ProjectFolder).where(
+        ProjectFolder.project_id == __import__("uuid").UUID(project_id)
+    ))
+    added = client.post(
+        f"/api/v1/projects/{project_id}/folders/{folder.id}/assignments",
+        headers=headers,
+        json={"project_member_id": second_member.json()["id"]},
+    )
+    assert added.status_code == 201, added.text
+    assert added.json()["is_key_person"] is False
+    selected = client.put(
+        f"/api/v1/projects/{project_id}/folders/{folder.id}/key-person",
+        headers=headers,
+        json={"project_member_id": second_member.json()["id"]},
+    )
+    assert selected.status_code == 200, selected.text
+    assert selected.json()["is_key_person"] is True
+    assignments = db.scalars(
+        select(FolderAssignment).where(FolderAssignment.project_folder_id == folder.id)
+    ).all()
+    assert sum(item.is_key_person for item in assignments) == 1
+    assert next(item for item in assignments if item.project_member_id == __import__("uuid").UUID(first_member.json()["id"])).is_key_person is False
