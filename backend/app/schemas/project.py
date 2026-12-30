@@ -33,6 +33,7 @@ class ProjectResponse(BaseModel):
     calculated_end_date: date | None
     status: str
     coordinator_user_id: str | None
+    progress_percentage: int | None = None
 
     model_config = ConfigDict(from_attributes=True)
 

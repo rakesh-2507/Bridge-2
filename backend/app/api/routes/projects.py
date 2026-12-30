@@ -60,7 +60,10 @@ from app.schemas.project import (
     ProjectRoleAssignmentCreate,
     ProjectRoleAssignmentResponse,
 )
-from app.services.project_progress import calculate_official_descendant_leaf_progress
+from app.services.project_progress import (
+    calculate_official_descendant_leaf_progress,
+    calculate_project_progress,
+)
 from app.services.project_setup import (
     ProjectSetupError,
     activate_project,
@@ -215,6 +218,22 @@ def _project_response(db: Session, project: Project) -> ProjectResponse:
             ProjectCoordinatorAssignment.is_active.is_(True),
         )
     )
+    progress_percentage = None
+    if project.status != "DRAFT":
+        folders = db.scalars(
+            select(ProjectFolder).where(
+                ProjectFolder.project_id == project.id,
+                ProjectFolder.folder_source == "TEMPLATE",
+                ProjectFolder.deleted_at.is_(None),
+            )
+        ).all()
+        schedules = db.scalars(
+            select(FolderSchedule).where(
+                FolderSchedule.project_id == project.id,
+                FolderSchedule.folder_source == "TEMPLATE",
+            )
+        ).all()
+        progress_percentage = calculate_project_progress(folders, schedules)
     return ProjectResponse(
         id=str(project.id),
         project_code=project.project_code,
@@ -225,6 +244,7 @@ def _project_response(db: Session, project: Project) -> ProjectResponse:
         calculated_end_date=project.calculated_end_date,
         status=project.status,
         coordinator_user_id=str(coordinator_id) if coordinator_id else None,
+        progress_percentage=progress_percentage,
     )
 
 
