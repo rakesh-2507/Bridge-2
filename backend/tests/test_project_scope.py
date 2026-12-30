@@ -231,3 +231,25 @@ def test_revoked_key_person_assignment_cannot_update_progress(
     with pytest.raises(HTTPException) as error:
         require_exact_key_person(str(data["root"].id))(user=data["member_user"], db=db)
     assert error.value.status_code == 403
+
+
+
+def test_deleted_ancestor_blocks_direct_descendant_access(
+    db: Session, project_data: dict[str, object]
+) -> None:
+    data = project_data
+    db.add(FolderAssignment(
+        project_id=data["project"].id,
+        project_folder_id=data["child"].id,
+        project_member_id=data["member"].id,
+        status="ACTIVE",
+        is_key_person=False,
+    ))
+    data["root"].deleted_at = datetime.now(UTC)
+    db.commit()
+
+    with pytest.raises(HTTPException) as error:
+        require_folder_access(str(data["child"].id))(
+            user=data["member_user"], db=db
+        )
+    assert error.value.status_code == 404
