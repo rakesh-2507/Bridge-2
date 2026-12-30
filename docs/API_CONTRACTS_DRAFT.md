@@ -248,6 +248,7 @@ The API rejects progress updates for member-created folders, non-leaf official f
 | GET | /documents/{document_id}/download | Download current version | Authorized user |
 | GET | /documents/{document_id}/versions/{version_id}/download | Download historical version | Authorized user |
 | POST | /documents/{document_id}/delete | Soft-delete own eligible document | Original uploader only; writable state and retention checks apply |
+| POST | /projects/{project_id}/documents/{document_id}/restore | Restore a soft-deleted document with audit record | Admin only; within 90 days and required bytes available |
 
 | POST | /upload-batches/{batch_id}/items/{item_id}/retry | Retry one failed upload item without repeating successful items | Original uploader/member with current upload access |
 | GET | /folders/{folder_id}/comments | List folder comments | Authorized folder user |
@@ -328,7 +329,7 @@ The backend allowlist is PDF, DOC, DOCX, TXT, XLS, XLSX, CSV, PPT, PPTX, JPG, JP
 - Coordinator project-management authority does not override content ownership.
 - Admin exceptional repair is not a general bypass. Any approved repair action must use an explicit Admin endpoint, require a reason and write immutable before/after audit data.
 - Folder/document move is excluded from the initial release.
-- `POST /admin/documents/{document_id}/restore` is Admin-only. It requires `{ "reason": "..." }`, validates the 90-day window, existing/restorable parent folder and project, and availability of the required stored version bytes, then restores the document and writes an audit record transactionally. Project Members and Coordinators receive 403; folder restore is not supported in Release 1. A file whose bytes have been permanently purged cannot be restored.
+- `POST /projects/{project_id}/documents/{document_id}/restore` is Admin-only. It requires `{ "reason": "..." }`, validates the 90-day window, existing/restorable parent folder and non-cancelled project, and availability of the current CLEAN version bytes, then restores the document and writes an immutable audit record transactionally. Project Members and Coordinators receive 403; folder restore is not supported in Release 1. A file whose bytes have been permanently purged cannot be restored.
 
 ## 11. Notifications
 
