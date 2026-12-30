@@ -212,6 +212,7 @@ class FolderProgressResponse(BaseModel):
     note: str | None
     updated_by: str | None
     updated_at: datetime | None
+    is_calculated: bool = False
 
 
 class FolderProgressAuditResponse(BaseModel):

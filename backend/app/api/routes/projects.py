@@ -60,6 +60,7 @@ from app.schemas.project import (
     ProjectRoleAssignmentCreate,
     ProjectRoleAssignmentResponse,
 )
+from app.services.project_progress import calculate_official_descendant_leaf_progress
 from app.services.project_setup import (
     ProjectSetupError,
     activate_project,
@@ -1295,6 +1296,18 @@ def update_folder_progress(
         raise HTTPException(status_code=409, detail="Progress can only be updated in active projects")
     if folder.folder_source != "TEMPLATE":
         raise HTTPException(status_code=403, detail="Member-created folders do not have official progress")
+    has_official_children = db.scalar(
+        select(ProjectFolder.id)
+        .where(
+            ProjectFolder.project_id == project.id,
+            ProjectFolder.parent_folder_id == folder.id,
+            ProjectFolder.folder_source == "TEMPLATE",
+            ProjectFolder.deleted_at.is_(None),
+        )
+        .limit(1)
+    )
+    if has_official_children is not None:
+        raise HTTPException(status_code=409, detail="Parent folder progress is calculated automatically")
     key_person = db.scalar(
         select(FolderAssignment.id).where(
             FolderAssignment.project_id == project.id,
@@ -1361,11 +1374,37 @@ def get_folder_progress(
     project, _member, folder = _member_folder_access(db, project_id, folder_id, user)
     if folder.folder_source != "TEMPLATE":
         raise HTTPException(status_code=404, detail="Official folder progress not found")
-    schedule = db.scalar(
-        select(FolderSchedule).where(
-            FolderSchedule.project_id == project.id,
-            FolderSchedule.project_folder_id == folder.id,
+    schedules = db.scalars(
+        select(FolderSchedule).where(FolderSchedule.project_id == project.id)
+    ).all()
+    official_folders = db.scalars(
+        select(ProjectFolder).where(
+            ProjectFolder.project_id == project.id,
+            ProjectFolder.folder_source == "TEMPLATE",
+            ProjectFolder.deleted_at.is_(None),
         )
+    ).all()
+    has_official_children = any(
+        item.parent_folder_id == folder.id for item in official_folders
+    )
+    if has_official_children:
+        try:
+            percentage = calculate_official_descendant_leaf_progress(
+                folder.id, official_folders, schedules
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        return FolderProgressResponse(
+            project_id=str(project.id),
+            project_folder_id=str(folder.id),
+            percentage=percentage,
+            note=None,
+            updated_by=None,
+            updated_at=None,
+            is_calculated=True,
+        )
+    schedule = next(
+        (item for item in schedules if item.project_folder_id == folder.id), None
     )
     if schedule is None:
         raise HTTPException(status_code=404, detail="Official folder progress not found")
@@ -1376,6 +1415,7 @@ def get_folder_progress(
         note=schedule.progress_note,
         updated_by=str(schedule.progress_updated_by) if schedule.progress_updated_by else None,
         updated_at=schedule.progress_updated_at,
+        is_calculated=False,
     )
 
 
