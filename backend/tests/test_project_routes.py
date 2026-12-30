@@ -935,6 +935,12 @@ def test_project_member_uploads_valid_file_and_rejects_invalid_file_independentl
     assert version.is_current is True
 
     second_version_id = uuid.UUID(revised_payload["version_id"])
+    pending_download = client.get(
+        f"/api/v1/projects/{project_id}/documents/{document.id}/versions/{second_version_id}/download",
+        headers={"Authorization": f"Bearer {member_token}"},
+    )
+    assert pending_download.status_code == 404
+
     record_scan_result(
         db,
         second_version_id,
@@ -949,6 +955,11 @@ def test_project_member_uploads_valid_file_and_rejects_invalid_file_independentl
     assert version.is_current is True
     assert second_version.scan_status == "SCAN_FAILED"
     assert second_version.is_current is False
+    failed_scan_download = client.get(
+        f"/api/v1/projects/{project_id}/documents/{document.id}/versions/{second_version_id}/download",
+        headers={"Authorization": f"Bearer {member_token}"},
+    )
+    assert failed_scan_download.status_code == 404
 
     # A retry that returns CLEAN promotes the new version and demotes the old one.
     record_scan_result(
@@ -970,7 +981,9 @@ def test_project_member_uploads_valid_file_and_rejects_invalid_file_independentl
     download_url = (
         f"/api/v1/projects/{project_id}/documents/{document.id}/versions/{version.id}/download"
     )
-    historical_download = client.get(download_url, headers={"Authorization": f"Bearer {member_token}"})
+    historical_download = client.get(
+        download_url, headers={"Authorization": f"Bearer {member_token}"}
+    )
     assert historical_download.status_code == 200, historical_download.text
     assert historical_download.content == (
         settings.private_storage_path / version.storage_key[:2] / version.storage_key
@@ -1025,6 +1038,8 @@ def test_project_member_uploads_valid_file_and_rejects_invalid_file_independentl
         files=[("files", ("outsider.pdf", b"%PDF-1.7\\ncontent", "application/pdf"))],
     )
     assert denied.status_code == 404
+    denied_download = client.get(download_url, headers={"Authorization": f"Bearer {outsider_token}"})
+    assert denied_download.status_code == 404
     denied_version = client.post(
         f"/api/v1/projects/{project_id}/documents/{document.id}/versions",
         headers={"Authorization": f"Bearer {outsider_token}"},
@@ -1085,7 +1100,7 @@ def test_project_member_uploads_valid_file_and_rejects_invalid_file_independentl
     assert failed_commit.json()["files"][0]["error_code"] == "UPLOAD_STORAGE_OR_DATABASE_FAILED"
     assert db.query(Document).count() == 1
     stored_objects = list((settings.private_storage_path).rglob("*"))
-    assert len([path for path in stored_objects if path.is_file()]) == 2
+    assert len([path for path in stored_objects if path.is_file()]) == 3
 
     # Failed version metadata commits also remove the newly written object.
     failed_version_commit = client.post(
@@ -1098,6 +1113,6 @@ def test_project_member_uploads_valid_file_and_rejects_invalid_file_independentl
     assert failed_version_commit.json()["error_code"] == "UPLOAD_STORAGE_OR_DATABASE_FAILED"
     assert db.query(DocumentVersion).filter(
         DocumentVersion.document_id == document.id
-    ).count() == 2
+    ).count() == 3
     stored_objects = list(settings.private_storage_path.rglob("*"))
-    assert len([path for path in stored_objects if path.is_file()]) == 2
+    assert len([path for path in stored_objects if path.is_file()]) == 3

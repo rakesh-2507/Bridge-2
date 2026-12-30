@@ -1378,8 +1378,6 @@ def upload_document_version(
         }
 
 
-
-
 @router.get(
     "/{project_id}/documents/{document_id}/versions/{version_id}/download",
     response_class=StreamingResponse,
@@ -1435,7 +1433,9 @@ def download_document_version(
         raise HTTPException(status_code=404, detail="Document file not found") from None
 
     filename = PurePath(version.original_filename.replace("\\", "/")).name
-    filename = "".join(character for character in filename if ord(character) >= 32 and ord(character) != 127)
+    filename = "".join(
+        character for character in filename if ord(character) >= 32 and ord(character) != 127
+    )
     if not filename:
         filename = "download"
     ascii_filename = re.sub(r"[^A-Za-z0-9._-]", "_", filename).strip("._") or "download"
