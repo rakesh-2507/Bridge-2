@@ -3,7 +3,7 @@
 import hashlib
 import re
 import uuid
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import PurePath
 from typing import Annotated
 from urllib.parse import quote

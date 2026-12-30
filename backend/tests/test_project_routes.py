@@ -1432,6 +1432,25 @@ def test_project_hold_and_resume_reject_invalid_transitions(api_data) -> None:
         json={"email": data["coordinator"].email, "password": "Api-Test-Password-42"},
     ).json()["access_token"]
     headers = {"Authorization": f"Bearer {token}"}
+    admin_token = client.post(
+        "/api/v1/auth/login",
+        json={"email": data["admin"].email, "password": "Api-Test-Password-42"},
+    ).json()["access_token"]
+    created = client.post(
+        "/api/v1/projects",
+        headers={"Authorization": f"Bearer {admin_token}"},
+        json={
+            "project_code": "LIFECYCLE-DRAFT",
+            "name": "Draft Lifecycle Project",
+            "template_version_id": str(data["template_version"].id),
+            "start_date": "2027-01-01",
+            "coordinator_user_id": str(data["coordinator"].id),
+        },
+    )
+    assert created.status_code == 201, created.text
+    project_id = created.json()["id"]
+    assert client.post(f"/api/v1/projects/{project_id}/hold", headers=headers).status_code == 409
+    assert client.post(f"/api/v1/projects/{project_id}/resume", headers=headers).status_code == 409
     missing = str(uuid.uuid4())
     assert client.post(f"/api/v1/projects/{missing}/hold", headers=headers).status_code == 404
     assert client.post(f"/api/v1/projects/{missing}/resume", headers=headers).status_code == 404
