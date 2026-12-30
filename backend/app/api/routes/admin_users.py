@@ -336,9 +336,11 @@ def deactivate_user(
         impacted_folder_ids = {assignment.project_folder_id for assignment in folder_assignments}
         folder_by_id = {
             folder.id: folder
-            for folder in db.scalars(select(ProjectFolder).where(
-                ProjectFolder.id.in_(impacted_folder_ids)
-            )).all()
+            for folder in db.scalars(
+                select(ProjectFolder)
+                .where(ProjectFolder.id.in_(impacted_folder_ids))
+                .with_for_update()
+            ).all()
         }
 
         active_survivor_assignments = db.scalars(
