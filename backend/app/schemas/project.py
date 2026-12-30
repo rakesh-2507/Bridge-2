@@ -118,3 +118,38 @@ class ProjectCoordinatorAssignmentResponse(BaseModel):
     ended_at: datetime | None
     reason: str | None
     is_active: bool
+
+
+
+class MemberFolderCreate(BaseModel):
+    parent_folder_id: str
+    name: str = Field(min_length=1, max_length=180)
+
+    @field_validator("name")
+    @classmethod
+    def strip_folder_name(cls, value: str) -> str:
+        normalized = value.strip()
+        if not normalized:
+            raise ValueError("Folder name cannot be blank")
+        return normalized
+
+
+class MemberFolderRename(BaseModel):
+    name: str = Field(min_length=1, max_length=180)
+
+    @field_validator("name")
+    @classmethod
+    def strip_folder_name(cls, value: str) -> str:
+        normalized = value.strip()
+        if not normalized:
+            raise ValueError("Folder name cannot be blank")
+        return normalized
+
+
+class ProjectFolderResponse(BaseModel):
+    id: str
+    project_id: str
+    parent_folder_id: str | None
+    name: str
+    folder_source: str
+    created_by: str | None
