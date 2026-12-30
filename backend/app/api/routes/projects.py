@@ -41,12 +41,12 @@ from app.schemas.project import (
     DocumentRename,
     DocumentRestore,
     FolderAssignmentCreate,
+    FolderAssignmentResponse,
+    FolderAssignmentRevoke,
     FolderDelayRequestCreate,
     FolderDelayRequestDecision,
     FolderDelayRequestReject,
     FolderDelayRequestResponse,
-    FolderAssignmentResponse,
-    FolderAssignmentRevoke,
     FolderProgressAuditResponse,
     FolderProgressResponse,
     FolderProgressUpdate,
@@ -191,7 +191,10 @@ def _ensure_folder_not_overdue(
     if overdue is not None:
         raise HTTPException(
             status_code=409,
-            detail="Member work is locked because an official folder is overdue. Its Key Person may submit a delay request.",
+            detail=(
+                "Member work is locked because an official folder is overdue. "
+                "Its Key Person may submit a delay request."
+            ),
         )
 
 
