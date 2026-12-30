@@ -7,14 +7,32 @@ class Settings(BaseSettings):
     app_name: str = "Bridge 2.0 API"
     app_env: str = "development"
     api_v1_prefix: str = "/api/v1"
+
     database_url: str = "postgresql+psycopg://bridge2:bridge2@localhost:5432/bridge2"
     cors_origins: str = "http://localhost:5173"
 
-    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+    jwt_secret_key: str = ""
+    jwt_algorithm: str = "HS256"
+    access_token_expire_minutes: int = 10
+
+    refresh_token_expire_days: int = 14
+    refresh_cookie_name: str = "bridge2_refresh"
+    refresh_cookie_secure: bool = False
+    refresh_cookie_samesite: str = "lax"
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
 
     @property
     def cors_origin_list(self) -> list[str]:
-        return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
+        return [
+            origin.strip()
+            for origin in self.cors_origins.split(",")
+            if origin.strip()
+        ]
 
 
 @lru_cache
