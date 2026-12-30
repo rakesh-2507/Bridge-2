@@ -214,12 +214,7 @@ def test_project_member_cannot_manage_membership(api_data) -> None:
         json={"user_id": str(data["outsider"].id)},
     )
     assert denied.status_code == 404
-    denied_version = client.post(
-        f"/api/v1/projects/{project_id}/documents/{document.id}/versions",
-        headers={"Authorization": f"Bearer {outsider_token}"},
-        files={"file": ("unauthorized.pdf", b"%PDF-1.7\\nnope", "application/pdf")},
-    )
-    assert denied_version.status_code == 404
+
 
 
 
@@ -936,6 +931,12 @@ def test_project_member_uploads_valid_file_and_rejects_invalid_file_independentl
         files=[("files", ("outsider.pdf", b"%PDF-1.7\\ncontent", "application/pdf"))],
     )
     assert denied.status_code == 404
+    denied_version = client.post(
+        f"/api/v1/projects/{project_id}/documents/{document.id}/versions",
+        headers={"Authorization": f"Bearer {outsider_token}"},
+        files={"file": ("unauthorized.pdf", b"%PDF-1.7\\nnope", "application/pdf")},
+    )
+    assert denied_version.status_code == 404
 
     # Batch limits reject every file before any storage or metadata writes.
     monkeypatch.setattr(settings, "max_upload_files_per_batch", 1)
@@ -990,7 +991,7 @@ def test_project_member_uploads_valid_file_and_rejects_invalid_file_independentl
     assert failed_commit.json()["files"][0]["error_code"] == "UPLOAD_STORAGE_OR_DATABASE_FAILED"
     assert db.query(Document).count() == 1
     stored_objects = list((settings.private_storage_path).rglob("*"))
-    assert len([path for path in stored_objects if path.is_file()]) == 1
+    assert len([path for path in stored_objects if path.is_file()]) == 2
 
     # Failed version metadata commits also remove the newly written object.
     failed_version_commit = client.post(

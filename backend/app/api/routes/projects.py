@@ -1264,7 +1264,7 @@ def upload_documents(
 def upload_document_version(
     project_id: uuid.UUID,
     document_id: uuid.UUID,
-    file: UploadFile = File(...),
+    file: Annotated[UploadFile, File(...)],
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict[str, object]:
