@@ -2455,7 +2455,7 @@ def restore_document(
     if (
         folder is None
         or folder.project_id != project.id
-        or folder.deleted_at is not None
+        or _folder_has_deleted_ancestor(db, project_id, folder.id)
     ):
         raise HTTPException(status_code=409, detail="The document's project or parent folder is no longer valid")
 
