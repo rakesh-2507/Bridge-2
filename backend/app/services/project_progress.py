@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Sequence
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import ROUND_HALF_UP, Decimal
 
 from app.models.project import FolderSchedule, ProjectFolder
 
@@ -54,7 +54,7 @@ def calculate_official_descendant_leaf_progress(
         for item in schedules
         if item.folder_source == "TEMPLATE"
     }
-    weighted_total = Decimal("0")
+    weighted_total = Decimal(0)
     total_weight = 0
     for leaf_id in leaf_ids:
         schedule = schedule_by_folder.get(leaf_id)
@@ -70,6 +70,6 @@ def calculate_official_descendant_leaf_progress(
         raise ValueError("No scheduled official descendant leaves are available")
     return int(
         (weighted_total / Decimal(total_weight)).quantize(
-            Decimal("1"), rounding=ROUND_HALF_UP
+            Decimal(1), rounding=ROUND_HALF_UP
         )
     )
