@@ -548,7 +548,8 @@ def add_project_member(
         target_user_id = uuid.UUID(body.user_id)
     except ValueError:
         raise HTTPException(status_code=422, detail="Invalid user ID") from None
-    target = db.get(User, target_user_id)
+    # Serialize membership creation against user deactivation and system-role changes.
+    target = db.scalar(select(User).where(User.id == target_user_id).with_for_update())
     if (
         target is None
         or not target.is_active
