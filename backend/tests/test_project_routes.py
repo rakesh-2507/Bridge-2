@@ -1663,6 +1663,120 @@ def test_project_cancellation_is_authorized_audited_and_read_only(api_data) -> N
 
 
 
+
+def test_project_completion_requires_100_percent_and_coordinator_confirmation(api_data) -> None:
+    client, db, data = api_data
+    from app.core.security import hash_password
+    from app.models.project import Project, ProjectLifecycleAudit
+
+    for key in ("admin", "coordinator", "member"):
+        data[key].password_hash = hash_password("Api-Test-Password-42")
+    db.commit()
+
+    def token_for(key: str) -> str:
+        response = client.post(
+            "/api/v1/auth/login",
+            json={"email": data[key].email, "password": "Api-Test-Password-42"},
+        )
+        assert response.status_code == 200, response.text
+        return response.json()["access_token"]
+
+    coordinator_headers = {"Authorization": f"Bearer {token_for('coordinator')}"}
+    member_headers = {"Authorization": f"Bearer {token_for('member')}"}
+    created = client.post(
+        "/api/v1/projects",
+        headers={"Authorization": f"Bearer {token_for('admin')}"},
+        json={
+            "project_code": "COMPLETE-001",
+            "name": "Completion Project",
+            "template_version_id": str(data["template_version"].id),
+            "start_date": "2027-03-01",
+            "coordinator_user_id": str(data["coordinator"].id),
+        },
+    )
+    assert created.status_code == 201, created.text
+    project_id = created.json()["id"]
+
+    member = client.post(
+        f"/api/v1/projects/{project_id}/members",
+        headers=coordinator_headers,
+        json={"user_id": str(data["member"].id)},
+    )
+    assert member.status_code == 201, member.text
+    folder = db.scalar(
+        select(ProjectFolder).where(ProjectFolder.project_id == uuid.UUID(project_id))
+    )
+    assert folder is not None
+    assignment = client.post(
+        f"/api/v1/projects/{project_id}/folders/{folder.id}/assignments",
+        headers=coordinator_headers,
+        json={"project_member_id": member.json()["id"]},
+    )
+    assert assignment.status_code == 201, assignment.text
+    role = client.post(
+        f"/api/v1/projects/{project_id}/role-assignments",
+        headers=coordinator_headers,
+        json={
+            "project_member_id": member.json()["id"],
+            "template_work_role_id": str(data["work_role"].id),
+        },
+    )
+    assert role.status_code == 201, role.text
+    activated = client.post(
+        f"/api/v1/projects/{project_id}/activate", headers=coordinator_headers
+    )
+    assert activated.status_code == 200, activated.text
+
+    completion_url = f"/api/v1/projects/{project_id}/complete"
+    blocked = client.post(completion_url, headers=coordinator_headers)
+    assert blocked.status_code == 409
+    assert "100%" in blocked.json()["detail"]
+
+    unauthorized = client.post(completion_url, headers=member_headers)
+    assert unauthorized.status_code == 404
+
+    progress = client.patch(
+        f"/api/v1/projects/{project_id}/folders/{folder.id}/progress",
+        headers=member_headers,
+        json={"percentage": 100, "note": "All official work completed"},
+    )
+    assert progress.status_code == 200, progress.text
+    completed = client.post(completion_url, headers=coordinator_headers)
+    assert completed.status_code == 200, completed.text
+    assert completed.json()["status"] == "COMPLETED"
+    assert completed.json()["progress_percentage"] == 100
+
+    history = client.get(
+        f"/api/v1/projects/{project_id}/lifecycle-history",
+        headers=coordinator_headers,
+    )
+    assert history.status_code == 200, history.text
+    completion = history.json()[-1]
+    assert completion["from_status"] == "ACTIVE"
+    assert completion["to_status"] == "COMPLETED"
+    assert completion["actor_user_id"] == str(data["coordinator"].id)
+
+    repeated = client.post(completion_url, headers=coordinator_headers)
+    assert repeated.status_code == 409
+    blocked_progress = client.patch(
+        f"/api/v1/projects/{project_id}/folders/{folder.id}/progress",
+        headers=member_headers,
+        json={"percentage": 100, "note": "Attempt after completion"},
+    )
+    assert blocked_progress.status_code == 409
+
+    project = db.get(Project, uuid.UUID(project_id))
+    assert project is not None and project.status == "COMPLETED"
+    audits = db.scalars(
+        select(ProjectLifecycleAudit).where(ProjectLifecycleAudit.project_id == project.id)
+    ).all()
+    assert [(item.from_status, item.to_status) for item in audits] == [
+        ("DRAFT", "ACTIVE"),
+        ("ACTIVE", "COMPLETED"),
+    ]
+
+
+
 def test_only_exact_key_person_can_update_official_folder_progress(api_data) -> None:
     client, db, data = api_data
     from app.core.security import hash_password
