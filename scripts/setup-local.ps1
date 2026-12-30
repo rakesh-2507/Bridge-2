@@ -16,9 +16,9 @@ if (-not (Get-Command npm -ErrorAction SilentlyContinue)) {
     throw "npm not found. Reinstall Node.js with npm."
 }
 
-$PythonVersion = (& py -3.11 --version 2>&1)
+$PythonVersion = (& py -3 --version 2>&1)
 if ($LASTEXITCODE -ne 0) {
-    throw "Python 3.11 is required. Detected: $PythonVersion"
+    throw "Python 3.11+ is required. Detected: $PythonVersion"
 }
 $NodeMajor = [int]((node -p "process.versions.node.split('.')[0]") -as [string])
 if ($NodeMajor -lt 20) {
@@ -39,7 +39,7 @@ try {
             Write-Host "Created backend/.env from the example." -ForegroundColor Green
         }
         if (-not (Test-Path ".venv")) {
-            py -3.11 -m venv .venv
+            py -3 -m venv .venv
             if ($LASTEXITCODE -ne 0) { throw "Could not create backend virtual environment." }
         }
         & ".\.venv\Scripts\python.exe" -m pip install --upgrade pip
