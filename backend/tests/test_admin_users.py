@@ -334,6 +334,7 @@ def _create_folder_lifecycle_fixture(
     test_db.commit()
     return departing_user, replacement_user, folder, departing_member, replacement_member
 
+
 def test_admin_can_deactivate_and_reactivate_user_without_restoring_assignments(
     client: TestClient, admin_user: User, test_db: Session
 ) -> None:
