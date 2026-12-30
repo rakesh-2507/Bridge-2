@@ -1,7 +1,7 @@
 """Provider-neutral document malware scan result transitions."""
 
-import uuid
 from datetime import UTC, datetime
+import uuid
 
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
