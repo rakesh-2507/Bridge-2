@@ -138,6 +138,19 @@ def _member_folder_access(
 
 
 
+def _lock_project_for_member_write(db: Session, project_id: uuid.UUID) -> Project:
+    """Serialize member writes with lifecycle transitions and refresh the locked row."""
+    project = db.scalar(
+        select(Project)
+        .where(Project.id == project_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if project is None:
+        raise HTTPException(status_code=404, detail="Project not found")
+    return project
+
+
 def _overdue_schedule_for_scope(
     db: Session, project_id: uuid.UUID, folder_id: uuid.UUID
 ) -> FolderSchedule | None:
@@ -1471,11 +1484,7 @@ def update_folder_progress(
     project, member, folder = _member_folder_access(db, project_id, folder_id, user)
     # Serialize progress writes with lifecycle transitions so a concurrent completion
     # cannot pass the 100% gate while a previously-started update commits afterward.
-    project = db.scalar(
-        select(Project).where(Project.id == project_id).with_for_update()
-    )
-    if project is None:
-        raise HTTPException(status_code=404, detail="Project not found")
+    project = _lock_project_for_member_write(db, project_id)
     if project.status != "ACTIVE":
         raise HTTPException(status_code=409, detail="Progress can only be updated in active projects")
     _ensure_folder_not_overdue(db, project.id, folder.id)
@@ -1642,11 +1651,7 @@ def submit_folder_delay_request(
 ) -> FolderDelayRequestResponse:
     """Allow only an overdue official folder's active Key Person to explain the delay."""
     project, member, folder = _member_folder_access(db, project_id, folder_id, user)
-    project = db.scalar(
-        select(Project).where(Project.id == project_id).with_for_update()
-    )
-    if project is None:
-        raise HTTPException(status_code=404, detail="Project not found")
+    project = _lock_project_for_member_write(db, project_id)
     if project.status != "ACTIVE":
         raise HTTPException(status_code=409, detail="Delay requests require an active project")
     if folder.folder_source != "TEMPLATE":
@@ -1942,6 +1947,7 @@ def create_member_folder(
         raise HTTPException(status_code=422, detail="Invalid parent folder ID") from None
 
     project, _member, parent = _member_folder_access(db, project_id, parent_id, user)
+    project = _lock_project_for_member_write(db, project_id)
     if project.status != "ACTIVE":
         raise HTTPException(status_code=409, detail="Member folders can only be created in active projects")
     _ensure_folder_not_overdue(db, project.id, parent.id)
@@ -1985,6 +1991,7 @@ def rename_member_folder(
     db: Session = Depends(get_db),
 ) -> ProjectFolderResponse:
     project, _member, folder = _member_folder_access(db, project_id, folder_id, user)
+    project = _lock_project_for_member_write(db, project_id)
     if project.status != "ACTIVE":
         raise HTTPException(status_code=409, detail="Folders cannot be renamed in the current project state")
     _ensure_folder_not_overdue(db, project.id, folder.id)
@@ -2013,6 +2020,7 @@ def upload_documents(
 ) -> dict[str, object]:
     """Upload a batch into an accessible active-project folder; files remain quarantined."""
     project, _member, folder = _member_folder_access(db, project_id, folder_id, user)
+    project = _lock_project_for_member_write(db, project_id)
     if project.status != "ACTIVE":
         raise HTTPException(status_code=409, detail="Documents can only be uploaded to active projects")
     _ensure_folder_not_overdue(db, project.id, folder.id)
@@ -2146,6 +2154,7 @@ def upload_document_version(
     project, _member, _folder = _member_folder_access(
         db, project_id, document.folder_id, user
     )
+    project = _lock_project_for_member_write(db, project_id)
     if project.status != "ACTIVE":
         raise HTTPException(
             status_code=409,
@@ -2265,6 +2274,7 @@ def rename_document(
     project, _member, _folder = _member_folder_access(
         db, project_id, document.folder_id, user
     )
+    project = _lock_project_for_member_write(db, project_id)
     if project.status != "ACTIVE":
         raise HTTPException(
             status_code=409, detail="Documents can only be renamed in active projects"
@@ -2314,6 +2324,7 @@ def soft_delete_document(
     project, _member, _folder = _member_folder_access(
         db, project_id, document.folder_id, user
     )
+    project = _lock_project_for_member_write(db, project_id)
     if project.status != "ACTIVE":
         raise HTTPException(
             status_code=409, detail="Documents can only be deleted in active projects"
