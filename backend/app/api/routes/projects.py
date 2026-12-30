@@ -12,7 +12,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
 from fastapi.responses import StreamingResponse
 from sqlalchemy import exists, func, or_, select
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 
 from app.api.dependencies.authorization import require_system_roles
 from app.api.routes.auth import get_current_user
@@ -157,12 +157,13 @@ def _overdue_schedule_for_scope(
             ProjectFolder.deleted_at.is_(None),
         )
     )
+    child_folder = aliased(ProjectFolder)
     has_official_children = exists(
-        select(ProjectFolder.id).where(
-            ProjectFolder.project_id == project_id,
-            ProjectFolder.parent_folder_id == ProjectFolder.id,
-            ProjectFolder.folder_source == "TEMPLATE",
-            ProjectFolder.deleted_at.is_(None),
+        select(child_folder.id).where(
+            child_folder.project_id == project_id,
+            child_folder.parent_folder_id == ProjectFolder.id,
+            child_folder.folder_source == "TEMPLATE",
+            child_folder.deleted_at.is_(None),
         )
     )
     today = datetime.now(UTC).date()
