@@ -1260,6 +1260,58 @@ def resume_project(
     return _project_response(db, project)
 
 
+@router.post("/{project_id}/complete", response_model=ProjectResponse)
+def complete_project(
+    project_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> ProjectResponse:
+    """Require a Coordinator's explicit confirmation after official progress reaches 100%."""
+    project = _lifecycle_project(db, project_id, user)
+    if project.status != "ACTIVE":
+        raise HTTPException(status_code=409, detail="Only active projects can be completed")
+
+    folders = db.scalars(
+        select(ProjectFolder).where(
+            ProjectFolder.project_id == project.id,
+            ProjectFolder.folder_source == "TEMPLATE",
+            ProjectFolder.deleted_at.is_(None),
+        )
+    ).all()
+    schedules = db.scalars(
+        select(FolderSchedule)
+        .where(
+            FolderSchedule.project_id == project.id,
+            FolderSchedule.folder_source == "TEMPLATE",
+        )
+        .order_by(FolderSchedule.project_folder_id)
+        .with_for_update()
+    ).all()
+    try:
+        progress_percentage = calculate_project_progress(folders, schedules)
+    except ValueError:
+        raise HTTPException(
+            status_code=409,
+            detail="Project progress cannot be calculated until all official folder baselines are initialized",
+        ) from None
+    if progress_percentage != 100:
+        raise HTTPException(
+            status_code=409,
+            detail="Project cannot be completed until calculated progress reaches 100%",
+        )
+
+    previous_status = project.status
+    project.status = "COMPLETED"
+    _record_project_lifecycle(db, project, previous_status, user.id)
+    try:
+        db.commit()
+    except SQLAlchemyError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Project could not be completed") from None
+    db.refresh(project)
+    return _project_response(db, project)
+
+
 @router.post("/{project_id}/cancel", response_model=ProjectResponse)
 def cancel_project(
     project_id: uuid.UUID,
