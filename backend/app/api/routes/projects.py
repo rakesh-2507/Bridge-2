@@ -1369,6 +1369,13 @@ def update_folder_progress(
 ) -> FolderProgressResponse:
     """Allow only the exact official folder's active Key Person to update progress."""
     project, member, folder = _member_folder_access(db, project_id, folder_id, user)
+    # Serialize progress writes with lifecycle transitions so a concurrent completion
+    # cannot pass the 100% gate while a previously-started update commits afterward.
+    project = db.scalar(
+        select(Project).where(Project.id == project_id).with_for_update()
+    )
+    if project is None:
+        raise HTTPException(status_code=404, detail="Project not found")
     if project.status != "ACTIVE":
         raise HTTPException(status_code=409, detail="Progress can only be updated in active projects")
     if folder.folder_source != "TEMPLATE":
