@@ -347,12 +347,15 @@ def deactivate_user(
             select(FolderAssignment)
             .join(ProjectMember, ProjectMember.id == FolderAssignment.project_member_id)
             .join(User, User.id == ProjectMember.user_id)
+            .join(UserSystemRole, UserSystemRole.user_id == User.id)
+            .join(SystemRole, SystemRole.id == UserSystemRole.role_id)
             .where(
                 FolderAssignment.project_folder_id.in_(impacted_folder_ids),
                 FolderAssignment.status == "ACTIVE",
                 FolderAssignment.project_member_id.not_in(member_ids),
                 ProjectMember.status == "ACTIVE",
                 User.is_active.is_(True),
+                SystemRole.code == "PROJECT_MEMBER",
             )
             .with_for_update()
         ).all() if impacted_folder_ids else []
