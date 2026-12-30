@@ -32,23 +32,41 @@ def record_scan_result(
     if not scanner_identifier.strip():
         raise ValueError("Scanner identifier is required")
 
-    row = db.execute(
-        select(DocumentVersion, Document)
-        .join(Document, Document.id == DocumentVersion.document_id)
-        .where(DocumentVersion.id == version_id)
-        .with_for_update()
-    ).one_or_none()
-    if row is None:
+    # Discover the parent without taking a lock, then lock the rows explicitly
+    # in the same Document -> DocumentVersion order used by restore and retention.
+    document_id = db.scalar(
+        select(DocumentVersion.document_id).where(DocumentVersion.id == version_id)
+    )
+    if document_id is None:
         raise LookupError("Document version not found")
 
-    version, document = row
+    document = db.scalar(
+        select(Document)
+        .where(Document.id == document_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if document is None:
+        raise LookupError("Document version not found")
+
+    version = db.scalar(
+        select(DocumentVersion)
+        .where(
+            DocumentVersion.id == version_id,
+            DocumentVersion.document_id == document.id,
+        )
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if version is None:
+        raise LookupError("Document version not found")
     if version.scan_status not in _RETRYABLE_SCAN_STATES:
         raise ValueError("Document version is not awaiting a scan or retry")
 
     now = datetime.now(UTC)
     promote_to_current = False
     if scan_status == "CLEAN":
-        # The joined row lock above serializes scan completion per document.
+        # The parent document lock serializes scan completion per document.
         # A delayed scan of an older version must never replace a newer clean
         # version that has already become current.
         current_version = db.scalar(
