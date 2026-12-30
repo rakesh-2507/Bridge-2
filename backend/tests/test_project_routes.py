@@ -813,6 +813,7 @@ def test_project_member_uploads_valid_file_and_rejects_invalid_file_independentl
     from app.core.security import hash_password
     from app.models.document import Document, DocumentVersion
     from app.models.project import ProjectFolder
+    from app.services.storage import LocalFileStorage
 
     monkeypatch.setattr(settings, "private_storage_path", tmp_path / "private-files")
     for key in ("admin", "coordinator", "member"):
@@ -887,3 +888,51 @@ def test_project_member_uploads_valid_file_and_rejects_invalid_file_independentl
     assert version.is_current is False
     assert version.scan_status == "PENDING_SCAN"
     assert (settings.private_storage_path / version.storage_key[:2] / version.storage_key).read_bytes() == b"%PDF-1.7\\ncontent"
+
+    # Unassigned organization users cannot upload into a project folder.
+    data["outsider"].password_hash = hash_password("Api-Test-Password-42")
+    db.commit()
+    outsider_token = client.post(
+        "/api/v1/auth/login",
+        json={"email": data["outsider"].email, "password": "Api-Test-Password-42"},
+    ).json()["access_token"]
+    denied = client.post(
+        f"/api/v1/projects/{project_id}/folders/{folder.id}/documents",
+        headers={"Authorization": f"Bearer {outsider_token}"},
+        files=[("files", ("outsider.pdf", b"%PDF-1.7\\ncontent", "application/pdf"))],
+    )
+    assert denied.status_code == 404
+
+    # Batch limits reject every file before any storage or metadata writes.
+    monkeypatch.setattr(settings, "max_upload_files_per_batch", 1)
+    limited = client.post(
+        f"/api/v1/projects/{project_id}/folders/{folder.id}/documents",
+        headers={"Authorization": f"Bearer {member_headers['Authorization']}"},
+        files=[
+            ("files", ("one.pdf", b"%PDF-1.7\\none", "application/pdf")),
+            ("files", ("two.pdf", b"%PDF-1.7\\ntwo", "application/pdf")),
+        ],
+    )
+    assert limited.status_code == 200, limited.text
+    assert [item["error_code"] for item in limited.json()["files"]] == [
+        "BATCH_FILE_COUNT_EXCEEDED",
+        "BATCH_FILE_COUNT_EXCEEDED",
+    ]
+    assert db.query(Document).count() == 1
+
+    # Storage failures return a retryable per-file result and create no metadata.
+    monkeypatch.setattr(settings, "max_upload_files_per_batch", 20)
+
+    def fail_store(_self, _stream):
+        raise OSError("simulated storage failure")
+
+    monkeypatch.setattr(LocalFileStorage, "store", fail_store)
+    failed = client.post(
+        f"/api/v1/projects/{project_id}/folders/{folder.id}/documents",
+        headers=member_headers,
+        files=[("files", ("retry.pdf", b"%PDF-1.7\\nretry", "application/pdf"))],
+    )
+    assert failed.status_code == 200, failed.text
+    assert failed.json()["files"][0]["accepted"] is False
+    assert failed.json()["files"][0]["error_code"] == "UPLOAD_STORAGE_OR_DATABASE_FAILED"
+    assert db.query(Document).count() == 1
