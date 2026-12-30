@@ -1777,6 +1777,189 @@ def test_project_completion_requires_100_percent_and_coordinator_confirmation(ap
 
 
 
+
+def test_overdue_folder_lock_and_delay_request_history(api_data) -> None:
+    client, db, data = api_data
+    from app.core.security import hash_password
+    from app.models.project import FolderDelayRequest, Project
+
+    for key in ("admin", "coordinator", "member", "member2"):
+        data[key].password_hash = hash_password("Api-Test-Password-42")
+    db.commit()
+
+    def token_for(key: str) -> str:
+        response = client.post(
+            "/api/v1/auth/login",
+            json={"email": data[key].email, "password": "Api-Test-Password-42"},
+        )
+        assert response.status_code == 200, response.text
+        return response.json()["access_token"]
+
+    admin_headers = {"Authorization": f"Bearer {token_for('admin')}"}
+    coordinator_headers = {"Authorization": f"Bearer {token_for('coordinator')}"}
+    member_headers = {"Authorization": f"Bearer {token_for('member')}"}
+    member2_headers = {"Authorization": f"Bearer {token_for('member2')}"}
+    created = client.post(
+        "/api/v1/projects",
+        headers=admin_headers,
+        json={
+            "project_code": "DELAY-001",
+            "name": "Delay Workflow Project",
+            "template_version_id": str(data["template_version"].id),
+            "start_date": "2026-01-01",
+            "coordinator_user_id": str(data["coordinator"].id),
+        },
+    )
+    assert created.status_code == 201, created.text
+    project_id = created.json()["id"]
+    member = client.post(
+        f"/api/v1/projects/{project_id}/members",
+        headers=coordinator_headers,
+        json={"user_id": str(data["member"].id)},
+    )
+    assert member.status_code == 201, member.text
+    folder = db.scalar(
+        select(ProjectFolder).where(ProjectFolder.project_id == uuid.UUID(project_id))
+    )
+    assert folder is not None
+    assignment = client.post(
+        f"/api/v1/projects/{project_id}/folders/{folder.id}/assignments",
+        headers=coordinator_headers,
+        json={"project_member_id": member.json()["id"]},
+    )
+    assert assignment.status_code == 201, assignment.text
+    role = client.post(
+        f"/api/v1/projects/{project_id}/role-assignments",
+        headers=coordinator_headers,
+        json={
+            "project_member_id": member.json()["id"],
+            "template_work_role_id": str(data["work_role"].id),
+        },
+    )
+    assert role.status_code == 201, role.text
+    activated = client.post(
+        f"/api/v1/projects/{project_id}/activate", headers=coordinator_headers
+    )
+    assert activated.status_code == 200, activated.text
+
+    schedule = db.scalar(
+        select(FolderSchedule).where(FolderSchedule.project_folder_id == folder.id)
+    )
+    assert schedule is not None
+    today = datetime.now(UTC).date()
+    schedule.planned_end_date = today - timedelta(days=1)
+    schedule.schedule_state = "DELAYED"
+    db.commit()
+
+    progress_url = f"/api/v1/projects/{project_id}/folders/{folder.id}/progress"
+    locked_progress = client.patch(
+        progress_url,
+        headers=member_headers,
+        json={"percentage": 25, "note": "Attempt while overdue"},
+    )
+    assert locked_progress.status_code == 409
+
+    locked_upload = client.post(
+        f"/api/v1/projects/{project_id}/folders/{folder.id}/documents",
+        headers=member_headers,
+        files={"files": ("locked.txt", b"locked content", "text/plain")},
+    )
+    assert locked_upload.status_code == 409
+
+    member2 = client.post(
+        f"/api/v1/projects/{project_id}/members",
+        headers=coordinator_headers,
+        json={"user_id": str(data["member2"].id)},
+    )
+    assert member2.status_code == 201, member2.text
+    non_key_request = client.post(
+        f"/api/v1/projects/{project_id}/folders/{folder.id}/delay-requests",
+        headers=member2_headers,
+        json={"explanation": "Need more time to complete work"},
+    )
+    assert non_key_request.status_code == 403
+
+    request_url = f"/api/v1/projects/{project_id}/folders/{folder.id}/delay-requests"
+    submitted = client.post(
+        request_url,
+        headers=member_headers,
+        json={"explanation": "External dependency delayed the work"},
+    )
+    assert submitted.status_code == 201, submitted.text
+    request_id = submitted.json()["id"]
+    duplicate = client.post(
+        request_url,
+        headers=member_headers,
+        json={"explanation": "Submitting another pending request"},
+    )
+    assert duplicate.status_code == 409
+
+    history = client.get(request_url, headers=member_headers)
+    assert history.status_code == 200, history.text
+    assert len(history.json()) == 1
+    queue = client.get(
+        f"/api/v1/projects/{project_id}/delay-requests",
+        headers=coordinator_headers,
+    )
+    assert queue.status_code == 200, queue.text
+    assert queue.json()[0]["id"] == request_id
+
+    revised_start = schedule.planned_start_date
+    revised_end = today + timedelta(days=14)
+    approved = client.post(
+        f"/api/v1/projects/{project_id}/delay-requests/{request_id}/approve",
+        headers=coordinator_headers,
+        json={
+            "revised_start_date": revised_start.isoformat(),
+            "revised_end_date": revised_end.isoformat(),
+            "decision_note": "Extension approved",
+        },
+    )
+    assert approved.status_code == 200, approved.text
+    assert approved.json()["status"] == "APPROVED"
+    db.refresh(schedule)
+    assert schedule.planned_end_date == revised_end
+    unlocked_progress = client.patch(
+        progress_url,
+        headers=member_headers,
+        json={"percentage": 25, "note": "Work resumed after approval"},
+    )
+    assert unlocked_progress.status_code == 200, unlocked_progress.text
+
+    # A later overdue occurrence may create a fresh immutable submission.
+    schedule.planned_end_date = today - timedelta(days=1)
+    schedule.progress_percentage = 25
+    db.commit()
+    second_request = client.post(
+        request_url,
+        headers=member_headers,
+        json={"explanation": "A further delay occurred"},
+    )
+    assert second_request.status_code == 201, second_request.text
+    second_request_id = second_request.json()["id"]
+    rejected = client.post(
+        f"/api/v1/projects/{project_id}/delay-requests/{second_request_id}/reject",
+        headers=coordinator_headers,
+        json={"decision_note": "Insufficient supporting detail"},
+    )
+    assert rejected.status_code == 200, rejected.text
+    assert rejected.json()["status"] == "REJECTED"
+
+    third_request = client.post(
+        request_url,
+        headers=member_headers,
+        json={"explanation": "Updated explanation with new details"},
+    )
+    assert third_request.status_code == 201, third_request.text
+    assert third_request.json()["id"] != second_request_id
+    assert db.query(FolderDelayRequest).filter(
+        FolderDelayRequest.project_id == uuid.UUID(project_id)
+    ).count() == 3
+    project = db.get(Project, uuid.UUID(project_id))
+    assert project is not None and project.status == "ACTIVE"
+
+
+
 def test_only_exact_key_person_can_update_official_folder_progress(api_data) -> None:
     client, db, data = api_data
     from app.core.security import hash_password
