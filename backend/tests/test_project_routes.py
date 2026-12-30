@@ -573,6 +573,16 @@ def test_project_member_key_person_cannot_leave_without_coordinator_replacement(
         headers={"Authorization": f"Bearer {coordinator_token}"},
         json={"user_id": str(data["member"].id)},
     )
+    assert added.status_code == 201, added.text
+    role = client.post(
+        f"/api/v1/projects/{project_id}/role-assignments",
+        headers={"Authorization": f"Bearer {coordinator_token}"},
+        json={
+            "project_member_id": added.json()["id"],
+            "template_work_role_id": str(data["work_role"].id),
+        },
+    )
+    assert role.status_code == 201, role.text
     member_token = client.post(
         "/api/v1/auth/login",
         json={"email": data["member"].email, "password": "Api-Test-Password-42"},
