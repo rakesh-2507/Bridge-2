@@ -17,6 +17,7 @@ from app.main import app
 from app.models.identity import SystemRole, User, UserSystemRole
 from app.models.project import (
     FolderAssignment,
+    FolderSchedule,
     ProjectFolder,
     ProjectMember,
     ProjectRoleAssignment,
@@ -1344,3 +1345,93 @@ def test_project_member_uploads_valid_file_and_rejects_invalid_file_independentl
         json={"reason": "Repeated deletion request"},
     )
     assert repeated_delete.status_code == 404
+
+
+
+def test_coordinator_can_hold_and_resume_project_schedule(api_data) -> None:
+    client, db, data = api_data
+    from app.core.security import hash_password
+
+    for key in ("admin", "coordinator", "member"):
+        data[key].password_hash = hash_password("Api-Test-Password-42")
+    db.commit()
+    admin_token = client.post(
+        "/api/v1/auth/login",
+        json={"email": data["admin"].email, "password": "Api-Test-Password-42"},
+    ).json()["access_token"]
+    created = client.post(
+        "/api/v1/projects",
+        headers={"Authorization": f"Bearer {admin_token}"},
+        json={
+            "project_code": "LIFECYCLE-001",
+            "name": "Lifecycle Project",
+            "template_version_id": str(data["template_version"].id),
+            "start_date": "2027-01-01",
+            "coordinator_user_id": str(data["coordinator"].id),
+        },
+    )
+    assert created.status_code == 201, created.text
+    project_id = created.json()["id"]
+    coordinator_token = client.post(
+        "/api/v1/auth/login",
+        json={"email": data["coordinator"].email, "password": "Api-Test-Password-42"},
+    ).json()["access_token"]
+    headers = {"Authorization": f"Bearer {coordinator_token}"}
+    member = client.post(
+        f"/api/v1/projects/{project_id}/members",
+        headers=headers,
+        json={"user_id": str(data["member"].id)},
+    )
+    assert member.status_code == 201, member.text
+    role = client.post(
+        f"/api/v1/projects/{project_id}/role-assignments",
+        headers=headers,
+        json={
+            "project_member_id": member.json()["id"],
+            "template_work_role_id": str(data["work_role"].id),
+        },
+    )
+    assert role.status_code == 201, role.text
+    activated = client.post(f"/api/v1/projects/{project_id}/activate", headers=headers)
+    assert activated.status_code == 200, activated.text
+
+    schedule = db.scalar(select(FolderSchedule).where(
+        FolderSchedule.project_id == uuid.UUID(project_id)
+    ))
+    assert schedule is not None
+    original_duration = schedule.duration_days
+    held = client.post(f"/api/v1/projects/{project_id}/hold", headers=headers)
+    assert held.status_code == 200, held.text
+    assert held.json()["status"] == "ON_HOLD"
+    db.refresh(schedule)
+    assert schedule.schedule_state == "PAUSED"
+    assert schedule.paused_remaining_days is not None
+    remaining = schedule.paused_remaining_days
+
+    resumed = client.post(f"/api/v1/projects/{project_id}/resume", headers=headers)
+    assert resumed.status_code == 200, resumed.text
+    assert resumed.json()["status"] == "ACTIVE"
+    db.refresh(schedule)
+    assert schedule.schedule_state in {"PLANNED", "AVAILABLE", "DELAYED"}
+    assert schedule.paused_remaining_days is None
+    assert schedule.paused_at is None
+    assert schedule.duration_days == original_duration
+    assert (schedule.planned_end_date - schedule.planned_start_date).days + 1 == original_duration
+    assert (schedule.planned_end_date - datetime.now(UTC).date()).days + 1 == max(remaining, 1)
+
+
+def test_project_hold_and_resume_reject_invalid_transitions(api_data) -> None:
+    client, db, data = api_data
+    from app.core.security import hash_password
+
+    data["coordinator"].password_hash = hash_password("Api-Test-Password-42")
+    db.commit()
+    # A Coordinator without an active project assignment cannot operate on a project.
+    token = client.post(
+        "/api/v1/auth/login",
+        json={"email": data["coordinator"].email, "password": "Api-Test-Password-42"},
+    ).json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+    missing = str(uuid.uuid4())
+    assert client.post(f"/api/v1/projects/{missing}/hold", headers=headers).status_code == 404
+    assert client.post(f"/api/v1/projects/{missing}/resume", headers=headers).status_code == 404

@@ -3,7 +3,7 @@
 import hashlib
 import re
 import uuid
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import PurePath
 from typing import Annotated
 from urllib.parse import quote
@@ -22,6 +22,7 @@ from app.models.document import Document, DocumentRestoreAudit, DocumentVersion
 from app.models.identity import SystemRole, User, UserSystemRole
 from app.models.project import (
     FolderAssignment,
+    FolderSchedule,
     Project,
     ProjectCoordinatorAssignment,
     ProjectFolder,
@@ -1066,6 +1067,89 @@ def set_folder_key_person(
         is_key_person=selected.is_key_person,
         status=selected.status,
     )
+
+
+@router.post("/{project_id}/hold", response_model=ProjectResponse)
+def hold_project(
+    project_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> ProjectResponse:
+    """Pause an active project and preserve each official folder's remaining schedule span."""
+    project = _coordinator_project(db, project_id, user)
+    if project.status != "ACTIVE":
+        raise HTTPException(status_code=409, detail="Only active projects can be put on hold")
+
+    now = datetime.now(UTC)
+    today = now.date()
+    schedules = db.scalars(
+        select(FolderSchedule)
+        .where(FolderSchedule.project_id == project.id)
+        .order_by(FolderSchedule.project_folder_id)
+        .with_for_update()
+    ).all()
+    if not schedules:
+        raise HTTPException(status_code=409, detail="Project has no official folder schedules")
+    if any(item.schedule_state == "PAUSED" for item in schedules):
+        raise HTTPException(status_code=409, detail="Project schedule is already partially paused")
+
+    for schedule in schedules:
+        schedule.paused_remaining_days = max(0, (schedule.planned_end_date - today).days + 1)
+        schedule.paused_at = now
+        schedule.schedule_state = "PAUSED"
+    project.status = "ON_HOLD"
+    try:
+        db.commit()
+    except SQLAlchemyError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Project could not be put on hold") from None
+    db.refresh(project)
+    return _project_response(db, project)
+
+
+@router.post("/{project_id}/resume", response_model=ProjectResponse)
+def resume_project(
+    project_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> ProjectResponse:
+    """Resume a held project, shifting folder dates while preserving remaining schedule spans."""
+    project = _coordinator_project(db, project_id, user)
+    if project.status != "ON_HOLD":
+        raise HTTPException(status_code=409, detail="Only projects on hold can be resumed")
+
+    today = datetime.now(UTC).date()
+    schedules = db.scalars(
+        select(FolderSchedule)
+        .where(FolderSchedule.project_id == project.id)
+        .order_by(FolderSchedule.project_folder_id)
+        .with_for_update()
+    ).all()
+    if not schedules or any(
+        item.schedule_state != "PAUSED" or item.paused_remaining_days is None
+        for item in schedules
+    ):
+        raise HTTPException(status_code=409, detail="Project has an inconsistent paused schedule")
+
+    for schedule in schedules:
+        remaining_days = schedule.paused_remaining_days
+        schedule.planned_end_date = today + timedelta(days=max(remaining_days - 1, 0))
+        schedule.planned_start_date = schedule.planned_end_date - timedelta(
+            days=schedule.duration_days - 1
+        )
+        schedule.schedule_state = "DELAYED" if remaining_days == 0 else (
+            "PLANNED" if schedule.planned_start_date > today else "AVAILABLE"
+        )
+        schedule.paused_remaining_days = None
+        schedule.paused_at = None
+    project.status = "ACTIVE"
+    try:
+        db.commit()
+    except SQLAlchemyError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Project could not be resumed") from None
+    db.refresh(project)
+    return _project_response(db, project)
 
 
 @router.post("/{project_id}/activate", response_model=ProjectResponse)
