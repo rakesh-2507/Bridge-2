@@ -9,6 +9,7 @@ from app.db.session import SessionLocal
 from app.services.document_retention import (
     DocumentPurgeResult,
     purge_expired_document_bytes,
+    purge_expired_infected_document_bytes,
 )
 from app.services.storage import LocalFileStorage
 
@@ -19,7 +20,13 @@ def run_purge() -> DocumentPurgeResult:
     """Purge eligible document bytes and commit their retention markers."""
     storage = LocalFileStorage(settings.private_storage_path)
     with SessionLocal.begin() as db:
-        return purge_expired_document_bytes(db, storage)
+        deleted = purge_expired_document_bytes(db, storage)
+        infected = purge_expired_infected_document_bytes(db, storage)
+        return DocumentPurgeResult(
+            eligible_versions=deleted.eligible_versions + infected.eligible_versions,
+            purged_versions=deleted.purged_versions + infected.purged_versions,
+            failed_versions=deleted.failed_versions + infected.failed_versions,
+        )
 
 
 def main() -> int:

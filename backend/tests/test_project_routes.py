@@ -1030,6 +1030,39 @@ def test_project_member_uploads_valid_file_and_rejects_invalid_file_independentl
     assert infected_download.status_code == 404
     assert db.get(DocumentVersion, second_version_id).is_current is True
 
+    # Infected quarantine bytes are purged after 30 days, independently of document deletion.
+    from app.services.document_retention import purge_expired_infected_document_bytes
+
+    infected_version = db.get(DocumentVersion, infected_version_id)
+    infected_storage_path = (
+        settings.private_storage_path / infected_version.storage_key[:2] / infected_version.storage_key
+    )
+    detected_at = infected_version.detected_at
+    if detected_at.tzinfo is None:
+        detected_at = detected_at.replace(tzinfo=UTC)
+    infected_version.detected_at = detected_at - timedelta(days=29)
+    db.commit()
+    too_early_infected = purge_expired_infected_document_bytes(
+        db, LocalFileStorage(settings.private_storage_path), now=detected_at
+    )
+    assert too_early_infected.eligible_versions == 0
+    assert infected_storage_path.exists()
+
+    infected_version.detected_at = detected_at - timedelta(days=30, seconds=1)
+    db.commit()
+    infected_purge = purge_expired_infected_document_bytes(
+        db, LocalFileStorage(settings.private_storage_path), now=detected_at
+    )
+    assert infected_purge.eligible_versions == 1
+    assert infected_purge.purged_versions == 1
+    assert infected_purge.failed_versions == 0
+    db.commit()
+    db.refresh(infected_version)
+    assert infected_version.scan_status == "INFECTED"
+    assert infected_version.detected_at == detected_at - timedelta(days=30, seconds=1)
+    assert infected_version.bytes_deleted_at.replace(tzinfo=UTC) == detected_at
+    assert not infected_storage_path.exists()
+
     # Unassigned organization users cannot upload into a project folder.
     data["outsider"].password_hash = hash_password("Api-Test-Password-42")
     db.commit()
@@ -1197,18 +1230,22 @@ def test_project_member_uploads_valid_file_and_rejects_invalid_file_independentl
     db.commit()
     purge_time = deleted_at + timedelta(days=90, seconds=1)
     purged = purge_expired_document_bytes(db, storage, now=purge_time)
-    assert purged.eligible_versions == version_count_before_delete
-    assert purged.purged_versions == version_count_before_delete
+    assert purged.eligible_versions == version_count_before_delete - 1
+    assert purged.purged_versions == version_count_before_delete - 1
     assert purged.failed_versions == 0
     db.commit()
     retained_versions = db.scalars(
         select(DocumentVersion).where(DocumentVersion.document_id == document.id)
     ).all()
     assert len(retained_versions) == version_count_before_delete
+    assert all(item.bytes_deleted_at is not None for item in retained_versions)
+    assert next(item for item in retained_versions if item.id == infected_version_id).bytes_deleted_at.replace(
+        tzinfo=UTC
+    ) == detected_at
     assert all(
-        item.bytes_deleted_at is not None
-        and item.bytes_deleted_at.replace(tzinfo=UTC) == purge_time
+        item.bytes_deleted_at.replace(tzinfo=UTC) == purge_time
         for item in retained_versions
+        if item.id != infected_version_id
     )
     assert all(
         not (settings.private_storage_path / item.storage_key[:2] / item.storage_key).exists()

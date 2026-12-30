@@ -22,8 +22,9 @@ The initial commit establishes configuration, database connectivity, API routing
 
 ## Document retention purge
 
-Soft-deleted document bytes are retained for 90 days. Run the one-shot purge command
-once per day; it removes eligible private-storage objects and commits the corresponding
+Soft-deleted document bytes are retained for 90 days, and infected quarantined bytes
+are retained for 30 days after detection. Run the one-shot purge command once per day;
+it removes eligible private-storage objects and commits the corresponding
 `bytes_deleted_at` markers while preserving document/version metadata.
 
 From the backend directory:
