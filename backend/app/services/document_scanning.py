@@ -1,9 +1,9 @@
 """Provider-neutral document malware scan result transitions."""
 
-import uuid
 from datetime import UTC, datetime
+import uuid
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.models.document import Document, DocumentVersion
@@ -47,26 +47,27 @@ def record_scan_result(
         raise ValueError("Document version is not awaiting a scan or retry")
 
     now = datetime.now(UTC)
+    if scan_status == "CLEAN":
+        # Demote the previous current version in SQL before promoting this one.
+        # The partial unique index is immediate in SQLite and PostgreSQL, so
+        # relying on ORM flush ordering can violate it during a version swap.
+        db.execute(
+            update(DocumentVersion)
+            .where(
+                DocumentVersion.document_id == document.id,
+                DocumentVersion.is_current.is_(True),
+            )
+            .values(is_current=False)
+        )
+        db.flush()
+
     version.scan_status = scan_status
     version.scan_completed_at = now
     version.scanner_identifier = scanner_identifier.strip()
     version.scanner_version = scanner_version
     version.scan_result_code = scan_result_code
     version.detected_at = now if scan_status == "INFECTED" else None
-    version.is_current = False
-
-    if scan_status == "CLEAN":
-        current_versions = db.scalars(
-            select(DocumentVersion)
-            .where(
-                DocumentVersion.document_id == document.id,
-                DocumentVersion.is_current.is_(True),
-            )
-            .with_for_update()
-        ).all()
-        for current in current_versions:
-            current.is_current = False
-        version.is_current = True
+    version.is_current = scan_status == "CLEAN"
 
     db.flush()
     return version
