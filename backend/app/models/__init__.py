@@ -10,6 +10,7 @@ from app.models.identity import (
 )
 from app.models.project import (
     FolderAssignment,
+    FolderProgressAudit,
     FolderSchedule,
     Project,
     ProjectCoordinatorAssignment,
@@ -33,6 +34,7 @@ __all__ = [
     "DocumentRestoreAudit",
     "DocumentVersion",
     "FolderAssignment",
+    "FolderProgressAudit",
     "FolderSchedule",
     "Permission",
     "Project",

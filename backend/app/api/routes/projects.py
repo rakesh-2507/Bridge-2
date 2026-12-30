@@ -22,6 +22,7 @@ from app.models.document import Document, DocumentRestoreAudit, DocumentVersion
 from app.models.identity import SystemRole, User, UserSystemRole
 from app.models.project import (
     FolderAssignment,
+    FolderProgressAudit,
     FolderSchedule,
     Project,
     ProjectCoordinatorAssignment,
@@ -39,6 +40,9 @@ from app.schemas.project import (
     DocumentRestore,
     FolderAssignmentCreate,
     FolderAssignmentResponse,
+    FolderProgressAuditResponse,
+    FolderProgressResponse,
+    FolderProgressUpdate,
     FolderAssignmentRevoke,
     MemberFolderCreate,
     MemberFolderRename,
@@ -1272,6 +1276,99 @@ def activate_project_endpoint(
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     db.refresh(project)
     return _project_response(db, project)
+
+
+@router.patch(
+    "/{project_id}/folders/{folder_id}/progress",
+    response_model=FolderProgressResponse,
+)
+def update_folder_progress(
+    project_id: uuid.UUID,
+    folder_id: uuid.UUID,
+    body: FolderProgressUpdate,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> FolderProgressResponse:
+    """Allow only the exact official folder's active Key Person to update progress."""
+    project, member, folder = _member_folder_access(db, project_id, folder_id, user)
+    if project.status != "ACTIVE":
+        raise HTTPException(status_code=409, detail="Progress can only be updated in active projects")
+    if folder.folder_source != "TEMPLATE":
+        raise HTTPException(status_code=403, detail="Member-created folders do not have official progress")
+    key_person = db.scalar(
+        select(FolderAssignment.id).where(
+            FolderAssignment.project_id == project.id,
+            FolderAssignment.project_folder_id == folder.id,
+            FolderAssignment.project_member_id == member.id,
+            FolderAssignment.status == "ACTIVE",
+            FolderAssignment.is_key_person.is_(True),
+        )
+    )
+    if key_person is None:
+        raise HTTPException(status_code=403, detail="Only this folder's active Key Person may update progress")
+    schedule = db.scalar(
+        select(FolderSchedule)
+        .where(
+            FolderSchedule.project_id == project.id,
+            FolderSchedule.project_folder_id == folder.id,
+        )
+        .with_for_update()
+    )
+    if schedule is None:
+        raise HTTPException(status_code=409, detail="Official folder schedule is missing")
+    previous = schedule.progress_percentage
+    schedule.progress_percentage = body.percentage
+    schedule.progress_note = body.note
+    schedule.progress_updated_by = user.id
+    schedule.progress_updated_at = datetime.now(UTC)
+    db.add(
+        FolderProgressAudit(
+            project_id=project.id,
+            project_folder_id=folder.id,
+            from_percentage=previous,
+            to_percentage=body.percentage,
+            note=body.note,
+            actor_user_id=user.id,
+            occurred_at=schedule.progress_updated_at,
+        )
+    )
+    try:
+        db.commit()
+    except SQLAlchemyError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Progress update could not be saved") from None
+    db.refresh(schedule)
+    return FolderProgressResponse(
+        project_id=str(project.id),
+        project_folder_id=str(folder.id),
+        percentage=schedule.progress_percentage,
+        note=schedule.progress_note,
+        updated_by=str(schedule.progress_updated_by) if schedule.progress_updated_by else None,
+        updated_at=schedule.progress_updated_at,
+    )
+
+
+@router.get(
+    "/{project_id}/folders/{folder_id}/progress-history",
+    response_model=list[FolderProgressAuditResponse],
+)
+def list_folder_progress_history(
+    project_id: uuid.UUID,
+    folder_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[FolderProgressAuditResponse]:
+    _project, _member, folder = _member_folder_access(db, project_id, folder_id, user)
+    if folder.folder_source != "TEMPLATE":
+        raise HTTPException(status_code=404, detail="Official folder progress not found")
+    return db.scalars(
+        select(FolderProgressAudit)
+        .where(
+            FolderProgressAudit.project_id == project_id,
+            FolderProgressAudit.project_folder_id == folder_id,
+        )
+        .order_by(FolderProgressAudit.occurred_at, FolderProgressAudit.id)
+    ).all()
 
 
 @router.post(

@@ -17,6 +17,7 @@ from app.main import app
 from app.models.identity import SystemRole, User, UserSystemRole
 from app.models.project import (
     FolderAssignment,
+    FolderProgressAudit,
     FolderSchedule,
     ProjectFolder,
     ProjectMember,
@@ -1659,3 +1660,110 @@ def test_project_cancellation_is_authorized_audited_and_read_only(api_data) -> N
         select(ProjectLifecycleAudit).where(ProjectLifecycleAudit.project_id == project.id)
     ).all()
     assert len(audit_rows) == 1
+
+
+
+def test_only_exact_key_person_can_update_official_folder_progress(api_data) -> None:
+    client, db, data = api_data
+    from app.core.security import hash_password
+
+    for key in ("admin", "coordinator", "member", "member2"):
+        data[key].password_hash = hash_password("Api-Test-Password-42")
+    db.commit()
+    def token_for(key: str) -> str:
+        response = client.post(
+            "/api/v1/auth/login",
+            json={"email": data[key].email, "password": "Api-Test-Password-42"},
+        )
+        assert response.status_code == 200, response.text
+        return response.json()["access_token"]
+
+    admin_headers = {"Authorization": f"Bearer {token_for('admin')}"}
+    coordinator_headers = {"Authorization": f"Bearer {token_for('coordinator')}"}
+    member_headers = {"Authorization": f"Bearer {token_for('member')}"}
+    member2_headers = {"Authorization": f"Bearer {token_for('member2')}"}
+    created = client.post(
+        "/api/v1/projects",
+        headers=admin_headers,
+        json={
+            "project_code": "PROGRESS-001",
+            "name": "Progress Project",
+            "template_version_id": str(data["template_version"].id),
+            "start_date": "2027-03-01",
+            "coordinator_user_id": str(data["coordinator"].id),
+        },
+    )
+    assert created.status_code == 201, created.text
+    project_id = created.json()["id"]
+    member = client.post(
+        f"/api/v1/projects/{project_id}/members",
+        headers=coordinator_headers,
+        json={"user_id": str(data["member"].id)},
+    )
+    member2 = client.post(
+        f"/api/v1/projects/{project_id}/members",
+        headers=coordinator_headers,
+        json={"user_id": str(data["member2"].id)},
+    )
+    assert member.status_code == 201 and member2.status_code == 201
+    folder = db.scalar(select(ProjectFolder).where(ProjectFolder.project_id == uuid.UUID(project_id)))
+    assert folder is not None
+    assignment = client.post(
+        f"/api/v1/projects/{project_id}/folders/{folder.id}/assignments",
+        headers=coordinator_headers,
+        json={"project_member_id": member.json()["id"]},
+    )
+    assert assignment.status_code == 201, assignment.text
+    second_assignment = client.post(
+        f"/api/v1/projects/{project_id}/folders/{folder.id}/assignments",
+        headers=coordinator_headers,
+        json={"project_member_id": member2.json()["id"]},
+    )
+    assert second_assignment.status_code == 201, second_assignment.text
+    role = client.post(
+        f"/api/v1/projects/{project_id}/role-assignments",
+        headers=coordinator_headers,
+        json={
+            "project_member_id": member.json()["id"],
+            "template_work_role_id": str(data["work_role"].id),
+        },
+    )
+    assert role.status_code == 201, role.text
+    activated = client.post(f"/api/v1/projects/{project_id}/activate", headers=coordinator_headers)
+    assert activated.status_code == 200, activated.text
+    schedule = db.scalar(select(FolderSchedule).where(FolderSchedule.project_folder_id == folder.id))
+    assert schedule is not None and schedule.baseline_duration_days == schedule.duration_days == 5
+
+    denied = client.patch(
+        f"/api/v1/projects/{project_id}/folders/{folder.id}/progress",
+        headers=member2_headers,
+        json={"percentage": 25, "note": "Not the exact Key Person"},
+    )
+    assert denied.status_code == 403
+    updated = client.patch(
+        f"/api/v1/projects/{project_id}/folders/{folder.id}/progress",
+        headers=member_headers,
+        json={"percentage": 40, "note": "Initial work completed"},
+    )
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["percentage"] == 40
+    assert updated.json()["note"] == "Initial work completed"
+    history = client.get(
+        f"/api/v1/projects/{project_id}/folders/{folder.id}/progress-history",
+        headers=member2_headers,
+    )
+    assert history.status_code == 200, history.text
+    assert len(history.json()) == 1
+    assert history.json()[0]["from_percentage"] == 0
+    assert history.json()[0]["to_percentage"] == 40
+    assert history.json()[0]["actor_user_id"] == str(data["member"].id)
+    assert db.query(FolderProgressAudit).filter(
+        FolderProgressAudit.project_folder_id == folder.id
+    ).count() == 1
+
+    invalid = client.patch(
+        f"/api/v1/projects/{project_id}/folders/{folder.id}/progress",
+        headers=member_headers,
+        json={"percentage": 101, "note": "Out of range"},
+    )
+    assert invalid.status_code == 422

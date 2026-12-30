@@ -354,6 +354,10 @@ class FolderSchedule(Base):
     planned_end_date: Mapped[date] = mapped_column(Date, nullable=False)
     duration_days: Mapped[int] = mapped_column(Integer, nullable=False)
     baseline_duration_days: Mapped[int | None] = mapped_column(Integer)
+    progress_percentage: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
+    progress_note: Mapped[str | None] = mapped_column(Text)
+    progress_updated_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    progress_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     schedule_state: Mapped[str] = mapped_column(String(20), default="PLANNED", nullable=False)
     paused_remaining_days: Mapped[int | None] = mapped_column(Integer)
     paused_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -371,6 +375,7 @@ class FolderSchedule(Base):
         CheckConstraint("folder_source = 'TEMPLATE'", name="ck_folder_schedule_official_only"),
         CheckConstraint("planned_end_date >= planned_start_date", name="ck_folder_schedule_date_order"),
         CheckConstraint("duration_days > 0", name="ck_folder_schedule_duration"),
+        CheckConstraint("progress_percentage BETWEEN 0 AND 100", name="ck_folder_schedule_progress_percentage"),
         CheckConstraint(
             "baseline_duration_days IS NULL OR baseline_duration_days > 0",
             name="ck_folder_schedule_baseline_duration",
@@ -384,6 +389,31 @@ class FolderSchedule(Base):
             name="ck_folder_schedule_paused_remaining",
         ),
         Index("ix_folder_schedules_planned_end_state", "planned_end_date", "schedule_state"),
+    )
+
+
+class FolderProgressAudit(Base):
+    __tablename__ = "folder_progress_audits"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    project_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    project_folder_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    from_percentage: Mapped[int] = mapped_column(Integer, nullable=False)
+    to_percentage: Mapped[int] = mapped_column(Integer, nullable=False)
+    note: Mapped[str] = mapped_column(Text, nullable=False)
+    actor_user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
+    occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["project_id", "project_folder_id"],
+            ["project_folders.project_id", "project_folders.id"],
+            ondelete="RESTRICT",
+            name="fk_folder_progress_audit_folder",
+        ),
+        CheckConstraint("from_percentage BETWEEN 0 AND 100", name="ck_folder_progress_audit_from"),
+        CheckConstraint("to_percentage BETWEEN 0 AND 100", name="ck_folder_progress_audit_to"),
+        Index("ix_folder_progress_audits_folder_time", "project_folder_id", "occurred_at"),
     )
 
 

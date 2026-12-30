@@ -191,6 +191,41 @@ class ProjectFolderResponse(BaseModel):
     created_by: str | None
 
 
+class FolderProgressUpdate(BaseModel):
+    percentage: int = Field(ge=0, le=100)
+    note: str = Field(min_length=1, max_length=2000)
+
+    @field_validator("note")
+    @classmethod
+    def strip_note(cls, value: str) -> str:
+        normalized = value.strip()
+        if not normalized:
+            raise ValueError("Progress note cannot be blank")
+        return normalized
+
+
+class FolderProgressResponse(BaseModel):
+    project_id: str
+    project_folder_id: str
+    percentage: int
+    note: str | None
+    updated_by: str | None
+    updated_at: datetime | None
+
+
+class FolderProgressAuditResponse(BaseModel):
+    id: str
+    project_id: str
+    project_folder_id: str
+    from_percentage: int
+    to_percentage: int
+    note: str
+    actor_user_id: str
+    occurred_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
 class ProjectCancellation(BaseModel):
     reason: str = Field(min_length=5, max_length=1000)
 

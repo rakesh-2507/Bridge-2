@@ -140,7 +140,7 @@ def instantiate_project_template(db: Session, project_id: uuid.UUID) -> Project:
                 planned_start_date=start,
                 planned_end_date=end,
                 duration_days=duration,
-                baseline_duration_days=duration,
+                baseline_duration_days=None,
             )
         )
 
@@ -350,6 +350,11 @@ def activate_project(db: Session, project_id: uuid.UUID) -> Project:
     issues = validate_project_activation(db, project_id)
     if issues:
         raise ProjectSetupError("Project cannot be activated: " + "; ".join(issues))
+    schedules = db.scalars(
+        select(FolderSchedule).where(FolderSchedule.project_id == project.id)
+    ).all()
+    for schedule in schedules:
+        schedule.baseline_duration_days = schedule.duration_days
     project.status = "ACTIVE"
     db.flush()
     return project
