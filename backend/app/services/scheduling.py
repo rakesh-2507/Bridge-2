@@ -1,8 +1,8 @@
 """Pure scheduling calculations and dependency graph validation."""
 
 from collections import defaultdict, deque
-from datetime import date, timedelta
 from collections.abc import Iterable
+from datetime import date, timedelta
 
 
 def calculate_fs_schedule(
