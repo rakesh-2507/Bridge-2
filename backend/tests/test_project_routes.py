@@ -1032,7 +1032,6 @@ def test_project_member_uploads_valid_file_and_rejects_invalid_file_independentl
 
     # Infected quarantine bytes are purged after 30 days, independently of document deletion.
     from app.services.document_retention import purge_expired_infected_document_bytes
-    from app.services.storage import LocalFileStorage
 
     infected_version = db.get(DocumentVersion, infected_version_id)
     infected_storage_path = (
@@ -1143,7 +1142,7 @@ def test_project_member_uploads_valid_file_and_rejects_invalid_file_independentl
     assert failed_commit.json()["files"][0]["error_code"] == "UPLOAD_STORAGE_OR_DATABASE_FAILED"
     assert db.query(Document).count() == 1
     stored_objects = list((settings.private_storage_path).rglob("*"))
-    assert len([path for path in stored_objects if path.is_file()]) == 3
+    assert len([path for path in stored_objects if path.is_file()]) == 2
 
     # Failed version metadata commits also remove the newly written object.
     failed_version_commit = client.post(
