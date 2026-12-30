@@ -7,7 +7,7 @@ from pathlib import PurePath
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
 from sqlalchemy import func, or_, select
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.api.dependencies.authorization import require_system_roles
@@ -45,15 +45,14 @@ from app.schemas.project import (
     ProjectRoleAssignmentCreate,
     ProjectRoleAssignmentResponse,
 )
-from app.services.storage import LocalFileStorage
-from app.services.upload_validation import UploadCandidate, UploadPolicy, validate_upload_batch
-
 from app.services.project_setup import (
     ProjectSetupError,
     activate_project,
     instantiate_project_template,
     synchronize_role_folder_assignments,
 )
+from app.services.storage import LocalFileStorage
+from app.services.upload_validation import UploadCandidate, UploadPolicy, validate_upload_batch
 
 router = APIRouter(prefix="/projects", tags=["projects"])
 
@@ -1175,7 +1174,7 @@ def upload_documents(
     results: list[dict[str, object]] = []
     storage = LocalFileStorage(settings.private_storage_path)
 
-    for upload, candidate, checked in zip(files, candidates, validation.files, strict=True):
+    for candidate, checked in zip(candidates, validation.files, strict=True):
         if not checked.accepted:
             results.append({
                 "filename": checked.filename,
@@ -1239,7 +1238,7 @@ def upload_documents(
                 "detected_mime_type": version.detected_mime_type,
                 "size_bytes": version.size_bytes,
             })
-        except (IntegrityError, OSError):
+        except (SQLAlchemyError, OSError):
             db.rollback()
             if storage_key is not None:
                 try:
