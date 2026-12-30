@@ -201,10 +201,17 @@ def test_change_password_rejects_reuse(client: TestClient, admin_user: User) -> 
     assert response.json()["detail"] == "New password must be different"
 
 
-def test_change_password_rejects_whitespace_only_password(client: TestClient) -> None:
+def test_change_password_rejects_whitespace_only_password(
+    client: TestClient, admin_user: User
+) -> None:
+    login_result = _login(client)
     response = client.post(
         "/api/v1/auth/change-password",
-        json={"current_password": "current", "new_password": "            "},
+        headers={"Authorization": "Bearer " + login_result["access_token"]},
+        json={
+            "current_password": "Correct-Horse-Battery-42",
+            "new_password": "            ",
+        },
     )
     assert response.status_code == 422
 
