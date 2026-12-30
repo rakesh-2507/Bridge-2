@@ -440,17 +440,19 @@ def leave_project(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> ProjectMemberLeaveResponse:
-    project = db.get(Project, project_id)
+    project = db.scalar(select(Project).where(Project.id == project_id).with_for_update())
     if project is None:
         raise HTTPException(status_code=404, detail="Project not found")
     if project.status not in {"DRAFT", "ACTIVE"}:
         raise HTTPException(status_code=409, detail="Membership cannot be left in the current project state")
     member = db.scalar(
-        select(ProjectMember).where(
+        select(ProjectMember)
+        .where(
             ProjectMember.project_id == project.id,
             ProjectMember.user_id == user.id,
             ProjectMember.status == "ACTIVE",
         )
+        .with_for_update()
     )
     if member is None:
         raise HTTPException(status_code=404, detail="Active project membership not found")
@@ -460,7 +462,9 @@ def leave_project(
             FolderAssignment.project_member_id == member.id,
             FolderAssignment.status == "ACTIVE",
             FolderAssignment.is_key_person.is_(True),
-        ).limit(1)
+        )
+        .limit(1)
+        .with_for_update()
     )
     if key_person is not None:
         raise HTTPException(
@@ -475,17 +479,20 @@ def leave_project(
             FolderAssignment.project_member_id == member.id,
             FolderAssignment.status == "ACTIVE",
         )
+        .with_for_update()
     ).all()
     for assignment in assignments:
         assignment.status = "REVOKED"
         assignment.ended_at = now
 
     role_assignments = db.scalars(
-        select(ProjectRoleAssignment).where(
+        select(ProjectRoleAssignment)
+        .where(
             ProjectRoleAssignment.project_id == project.id,
             ProjectRoleAssignment.project_member_id == member.id,
             ProjectRoleAssignment.status == "ACTIVE",
         )
+        .with_for_update()
     ).all()
     for assignment in role_assignments:
         assignment.status = "ENDED"
@@ -610,11 +617,13 @@ def remove_project_member(
         raise HTTPException(status_code=409, detail="Project does not allow membership changes")
 
     member = db.scalar(
-        select(ProjectMember).where(
+        select(ProjectMember)
+        .where(
             ProjectMember.id == member_id,
             ProjectMember.project_id == project.id,
             ProjectMember.status == "ACTIVE",
         )
+        .with_for_update()
     )
     if member is None:
         raise HTTPException(status_code=404, detail="Active project member not found")
@@ -625,6 +634,7 @@ def remove_project_member(
             FolderAssignment.project_member_id == member.id,
             FolderAssignment.status == "ACTIVE",
         )
+        .with_for_update()
     ).all()
     key_person_assignments = [item for item in assignments if item.is_key_person]
 
@@ -649,6 +659,7 @@ def remove_project_member(
                     User.is_active.is_(True),
                     SystemRole.code == "PROJECT_MEMBER",
                 )
+                .with_for_update()
             )
             if replacement is None:
                 raise HTTPException(
@@ -687,6 +698,7 @@ def remove_project_member(
             ProjectRoleAssignment.project_member_id == member.id,
             ProjectRoleAssignment.status == "ACTIVE",
         )
+        .with_for_update()
     ).all()
     for assignment in role_assignments:
         assignment.status = "ENDED"
