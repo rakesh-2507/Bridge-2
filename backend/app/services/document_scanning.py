@@ -8,7 +8,6 @@ from sqlalchemy.orm import Session
 
 from app.models.document import Document, DocumentVersion
 
-
 _ALLOWED_SCAN_RESULTS = {"CLEAN", "INFECTED", "SCAN_FAILED"}
 _RETRYABLE_SCAN_STATES = {"PENDING_SCAN", "SCAN_FAILED"}
 
