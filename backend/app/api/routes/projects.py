@@ -2,6 +2,7 @@
 
 import hashlib
 import uuid
+from typing import Annotated
 from datetime import UTC, datetime
 from pathlib import PurePath
 
@@ -1145,7 +1146,7 @@ def rename_member_folder(
 def upload_documents(
     project_id: uuid.UUID,
     folder_id: uuid.UUID,
-    files: list[UploadFile] = File(...),
+    files: Annotated[list[UploadFile], File(...)],
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict[str, object]:
