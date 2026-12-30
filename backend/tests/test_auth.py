@@ -269,7 +269,7 @@ def test_permission_dependency_requires_all_assigned_permissions(
 def test_list_sessions_marks_current_session_and_hides_revoked(
     client: TestClient, admin_user: User, test_db: Session
 ) -> None:
-    first = _login(client)
+    _login(client)
     first_session = test_db.scalar(
         select(AuthSession).where(AuthSession.user_id == admin_user.id)
     )
