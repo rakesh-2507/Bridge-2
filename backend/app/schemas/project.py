@@ -146,6 +146,30 @@ class MemberFolderRename(BaseModel):
         return normalized
 
 
+class DocumentRename(BaseModel):
+    display_name: str = Field(min_length=1, max_length=255)
+
+    @field_validator("display_name")
+    @classmethod
+    def strip_display_name(cls, value: str) -> str:
+        normalized = value.strip()
+        if not normalized:
+            raise ValueError("Document name cannot be blank")
+        return normalized
+
+
+class DocumentDelete(BaseModel):
+    reason: str = Field(min_length=5, max_length=1000)
+
+    @field_validator("reason")
+    @classmethod
+    def strip_reason(cls, value: str) -> str:
+        normalized = value.strip()
+        if len(normalized) < 5:
+            raise ValueError("Deletion reason must contain at least 5 characters")
+        return normalized
+
+
 class ProjectFolderResponse(BaseModel):
     id: str
     project_id: str

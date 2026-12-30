@@ -32,6 +32,8 @@ from app.models.project import (
     TemplateWorkRole,
 )
 from app.schemas.project import (
+    DocumentDelete,
+    DocumentRename,
     FolderAssignmentCreate,
     FolderAssignmentResponse,
     FolderAssignmentRevoke,
@@ -1376,6 +1378,99 @@ def upload_document_version(
             "error_code": "UPLOAD_STORAGE_OR_DATABASE_FAILED",
             "message": "This version could not be stored; retry the upload",
         }
+
+
+@router.patch(
+    "/{project_id}/documents/{document_id}/name",
+    status_code=status.HTTP_200_OK,
+)
+def rename_document(
+    project_id: uuid.UUID,
+    document_id: uuid.UUID,
+    body: DocumentRename,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, str]:
+    """Rename a document created by the active member within their writable folder scope."""
+    document = db.scalar(
+        select(Document)
+        .where(
+            Document.id == document_id,
+            Document.project_id == project_id,
+            Document.deleted_at.is_(None),
+        )
+        .with_for_update()
+    )
+    if document is None:
+        raise HTTPException(status_code=404, detail="Document not found")
+
+    project, _member, _folder = _member_folder_access(
+        db, project_id, document.folder_id, user
+    )
+    if project.status != "ACTIVE":
+        raise HTTPException(status_code=409, detail="Documents can only be renamed in active projects")
+    if document.original_uploader_id != user.id:
+        raise HTTPException(status_code=404, detail="Document not found")
+
+    document.display_name = body.display_name
+    try:
+        db.commit()
+    except SQLAlchemyError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Document could not be renamed") from None
+    db.refresh(document)
+    return {
+        "id": str(document.id),
+        "project_id": str(document.project_id),
+        "display_name": document.display_name,
+    }
+
+
+@router.delete(
+    "/{project_id}/documents/{document_id}",
+    status_code=status.HTTP_200_OK,
+)
+def soft_delete_document(
+    project_id: uuid.UUID,
+    document_id: uuid.UUID,
+    body: DocumentDelete,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, str]:
+    """Soft-delete a member's own document without removing bytes or version history."""
+    document = db.scalar(
+        select(Document)
+        .where(
+            Document.id == document_id,
+            Document.project_id == project_id,
+            Document.deleted_at.is_(None),
+        )
+        .with_for_update()
+    )
+    if document is None:
+        raise HTTPException(status_code=404, detail="Document not found")
+
+    project, _member, _folder = _member_folder_access(
+        db, project_id, document.folder_id, user
+    )
+    if project.status != "ACTIVE":
+        raise HTTPException(status_code=409, detail="Documents can only be deleted in active projects")
+    if document.original_uploader_id != user.id:
+        raise HTTPException(status_code=404, detail="Document not found")
+
+    document.deleted_at = datetime.now(UTC)
+    document.deleted_by = user.id
+    document.deletion_reason = body.reason
+    try:
+        db.commit()
+    except SQLAlchemyError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Document could not be deleted") from None
+    return {
+        "id": str(document.id),
+        "deleted": "true",
+        "deleted_at": document.deleted_at.isoformat(),
+    }
 
 
 @router.get(

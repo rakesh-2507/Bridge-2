@@ -1122,3 +1122,63 @@ def test_project_member_uploads_valid_file_and_rejects_invalid_file_independentl
     ).count() == 3
     stored_objects = list(settings.private_storage_path.rglob("*"))
     assert len([path for path in stored_objects if path.is_file()]) == 3
+
+    # Document creator can rename within their folder scope; other roles cannot override ownership.
+    renamed_document = client.patch(
+        f"/api/v1/projects/{project_id}/documents/{document.id}/name",
+        headers={"Authorization": f"Bearer {member_token}"},
+        json={"display_name": "  Final Project Report.pdf  "},
+    )
+    assert renamed_document.status_code == 200, renamed_document.text
+    assert renamed_document.json()["display_name"] == "Final Project Report.pdf"
+    db.refresh(document)
+    assert document.display_name == "Final Project Report.pdf"
+    assert document.original_filename == "valid.pdf"
+
+    coordinator_rename = client.patch(
+        f"/api/v1/projects/{project_id}/documents/{document.id}/name",
+        headers=coordinator_headers,
+        json={"display_name": "Coordinator Rename.pdf"},
+    )
+    assert coordinator_rename.status_code == 404
+
+    # Only the original uploader can soft-delete; bytes and immutable versions are retained.
+    coordinator_delete = client.request(
+        "DELETE",
+        f"/api/v1/projects/{project_id}/documents/{document.id}",
+        headers=coordinator_headers,
+        json={"reason": "Coordinator cannot delete owner content"},
+    )
+    assert coordinator_delete.status_code == 404
+
+    storage_path = settings.private_storage_path / version.storage_key[:2] / version.storage_key
+    original_bytes = storage_path.read_bytes()
+    version_count_before_delete = db.query(DocumentVersion).filter(
+        DocumentVersion.document_id == document.id
+    ).count()
+    deleted = client.request(
+        "DELETE",
+        f"/api/v1/projects/{project_id}/documents/{document.id}",
+        headers={"Authorization": f"Bearer {member_token}"},
+        json={"reason": "No longer required by the project"},
+    )
+    assert deleted.status_code == 200, deleted.text
+    assert deleted.json()["deleted"] == "true"
+    db.refresh(document)
+    assert document.deleted_at is not None
+    assert document.deleted_by == data["member"].id
+    assert document.deletion_reason == "No longer required by the project"
+    assert db.query(DocumentVersion).filter(
+        DocumentVersion.document_id == document.id
+    ).count() == version_count_before_delete
+    assert storage_path.read_bytes() == original_bytes
+
+    deleted_download = client.get(download_url, headers={"Authorization": f"Bearer {member_token}"})
+    assert deleted_download.status_code == 404
+    repeated_delete = client.request(
+        "DELETE",
+        f"/api/v1/projects/{project_id}/documents/{document.id}",
+        headers={"Authorization": f"Bearer {member_token}"},
+        json={"reason": "Repeated deletion request"},
+    )
+    assert repeated_delete.status_code == 404
