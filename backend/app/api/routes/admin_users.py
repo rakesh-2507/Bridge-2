@@ -170,7 +170,7 @@ def get_user(
 def replace_user_system_roles(
     user_id: uuid.UUID,
     body: AdminUserRolesUpdate,
-    actor: User = Depends(require_system_roles("ADMIN")),
+    actor: User = Depends(admin_required),
     db: Session = Depends(get_db),
 ) -> AdminUserResponse:
     user = db.scalar(select(User).where(User.id == user_id).with_for_update())
