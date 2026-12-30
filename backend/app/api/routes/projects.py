@@ -174,23 +174,80 @@ def list_projects(
     if _has_role(db, user.id, "ADMIN"):
         projects = db.scalars(select(Project).order_by(Project.created_at.desc())).all()
     else:
-        coordinator_ids = select(ProjectCoordinatorAssignment.project_id).where(
-            ProjectCoordinatorAssignment.coordinator_user_id == user.id,
-            ProjectCoordinatorAssignment.is_active.is_(True),
-        )
-        member_ids = select(ProjectMember.project_id).where(
-            ProjectMember.user_id == user.id,
-            ProjectMember.status == "ACTIVE",
-        )
-        if not (_has_role(db, user.id, "COORDINATOR") or _has_role(db, user.id, "PROJECT_MEMBER")):
+        visibility_filters = []
+        if _has_role(db, user.id, "COORDINATOR"):
+            visibility_filters.append(
+                Project.id.in_(
+                    select(ProjectCoordinatorAssignment.project_id).where(
+                        ProjectCoordinatorAssignment.coordinator_user_id == user.id,
+                        ProjectCoordinatorAssignment.is_active.is_(True),
+                    )
+                )
+            )
+        if _has_role(db, user.id, "PROJECT_MEMBER"):
+            visibility_filters.append(
+                Project.id.in_(
+                    select(ProjectMember.project_id)
+                    .join(UserSystemRole, UserSystemRole.user_id == ProjectMember.user_id)
+                    .join(SystemRole, SystemRole.id == UserSystemRole.role_id)
+                    .where(
+                        ProjectMember.user_id == user.id,
+                        ProjectMember.status == "ACTIVE",
+                        SystemRole.code == "PROJECT_MEMBER",
+                    )
+                )
+            )
+        if not visibility_filters:
             raise HTTPException(status_code=403, detail="Project access is not permitted")
         projects = db.scalars(
-            select(Project)
-            .where(or_(Project.id.in_(coordinator_ids), Project.id.in_(member_ids)))
-            .order_by(Project.created_at.desc())
+            select(Project).where(or_(*visibility_filters)).order_by(Project.created_at.desc())
         ).all()
     return [_project_response(db, project) for project in projects]
 
+
+@router.get("/{project_id}", response_model=ProjectResponse)
+def get_project(
+    project_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> ProjectResponse:
+    project = db.get(Project, project_id)
+    if project is None:
+        raise HTTPException(status_code=404, detail="Project not found")
+    if _has_role(db, user.id, "ADMIN"):
+        return _project_response(db, project)
+    coordinator_access = _has_role(db, user.id, "COORDINATOR") and db.scalar(
+        select(ProjectCoordinatorAssignment.id).where(
+            ProjectCoordinatorAssignment.project_id == project.id,
+            ProjectCoordinatorAssignment.coordinator_user_id == user.id,
+            ProjectCoordinatorAssignment.is_active.is_(True),
+        )
+    ) is not None
+    member_access = _has_role(db, user.id, "PROJECT_MEMBER") and db.scalar(
+        select(ProjectMember.id).where(
+            ProjectMember.project_id == project.id,
+            ProjectMember.user_id == user.id,
+            ProjectMember.status == "ACTIVE",
+        )
+    ) is not None
+    if not coordinator_access and not member_access:
+        raise HTTPException(status_code=404, detail="Project not found")
+    return _project_response(db, project)
+
+
+@router.get("/{project_id}/members", response_model=list[ProjectMemberResponse])
+def list_project_members(
+    project_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[ProjectMemberResponse]:
+    project = _coordinator_project(db, project_id, user)
+    members = db.scalars(
+        select(ProjectMember)
+        .where(ProjectMember.project_id == project.id, ProjectMember.status == "ACTIVE")
+        .order_by(ProjectMember.joined_at, ProjectMember.id)
+    ).all()
+    return [_member_response(member) for member in members]
 
 @router.post(
     "/{project_id}/members",
