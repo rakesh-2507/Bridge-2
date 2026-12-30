@@ -417,6 +417,52 @@ class FolderProgressAudit(Base):
     )
 
 
+class FolderDelayRequest(Base):
+    __tablename__ = "folder_delay_requests"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    project_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    project_folder_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    submitted_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
+    explanation: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(String(20), default="PENDING", nullable=False)
+    submitted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    decided_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    decision_note: Mapped[str | None] = mapped_column(Text)
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    revised_start_date: Mapped[date | None] = mapped_column(Date)
+    revised_end_date: Mapped[date | None] = mapped_column(Date)
+
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["project_id", "project_folder_id"],
+            ["project_folders.project_id", "project_folders.id"],
+            ondelete="RESTRICT",
+            name="fk_folder_delay_request_folder",
+        ),
+        CheckConstraint("status IN ('PENDING','APPROVED','REJECTED')", name="ck_folder_delay_request_status"),
+        CheckConstraint("length(trim(explanation)) > 0", name="ck_folder_delay_request_explanation"),
+        CheckConstraint(
+            "(status = 'PENDING' AND decided_by IS NULL AND decided_at IS NULL) OR "
+            "(status IN ('APPROVED','REJECTED') AND decided_by IS NOT NULL AND decided_at IS NOT NULL)",
+            name="ck_folder_delay_request_decision",
+        ),
+        CheckConstraint(
+            "(revised_start_date IS NULL AND revised_end_date IS NULL) OR "
+            "(revised_start_date IS NOT NULL AND revised_end_date IS NOT NULL AND revised_end_date >= revised_start_date)",
+            name="ck_folder_delay_request_revised_dates",
+        ),
+        Index(
+            "uq_folder_delay_request_pending",
+            "project_folder_id",
+            unique=True,
+            postgresql_where=text("status = 'PENDING'"),
+            sqlite_where=text("status = 'PENDING'"),
+        ),
+        Index("ix_folder_delay_requests_folder_time", "project_folder_id", "submitted_at"),
+    )
+
+
 class ScheduleDependency(Base):
     __tablename__ = "schedule_dependencies"
 
