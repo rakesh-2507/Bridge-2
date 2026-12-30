@@ -34,6 +34,10 @@ Frontend (in another terminal):
 
 Frontend: http://localhost:5173
 
+## Local development
+
+See [Local Development Setup](docs/LOCAL_DEVELOPMENT.md) for Windows prerequisites, one-command setup, PostgreSQL connection details and start commands.
+
 ## Repository layout
 
 - backend/ — FastAPI application and tests
