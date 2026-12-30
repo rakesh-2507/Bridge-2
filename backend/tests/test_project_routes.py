@@ -1010,6 +1010,21 @@ def test_project_member_uploads_valid_file_and_rejects_invalid_file_independentl
     )
     assert admin_download.status_code == 200, admin_download.text
 
+    # A CLEAN status does not make corrupted stored bytes safe to download.
+    current_storage_path = (
+        settings.private_storage_path
+        / second_version.storage_key[:2]
+        / second_version.storage_key
+    )
+    current_bytes = current_storage_path.read_bytes()
+    current_storage_path.write_bytes(bytes([current_bytes[0] ^ 1]) + current_bytes[1:])
+    corrupted_download = client.get(
+        f"/api/v1/projects/{project_id}/documents/{document.id}/versions/{second_version.id}/download",
+        headers={"Authorization": f"Bearer {member_token}"},
+    )
+    assert corrupted_download.status_code == 409
+    current_storage_path.write_bytes(current_bytes)
+
     # Admin and Coordinator privileges do not bypass a soft-deleted parent folder.
     folder = db.get(ProjectFolder, document.folder_id)
     assert folder is not None
