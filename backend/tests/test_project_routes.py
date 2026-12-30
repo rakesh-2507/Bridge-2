@@ -1872,6 +1872,12 @@ def test_overdue_folder_lock_and_delay_request_history(api_data) -> None:
         json={"user_id": str(data["member2"].id)},
     )
     assert member2.status_code == 201, member2.text
+    member2_assignment = client.post(
+        f"/api/v1/projects/{project_id}/folders/{folder.id}/assignments",
+        headers=coordinator_headers,
+        json={"project_member_id": member2.json()["id"]},
+    )
+    assert member2_assignment.status_code == 201, member2_assignment.text
     non_key_request = client.post(
         f"/api/v1/projects/{project_id}/folders/{folder.id}/delay-requests",
         headers=member2_headers,
