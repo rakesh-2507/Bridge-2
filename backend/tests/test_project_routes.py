@@ -1,6 +1,7 @@
 """API tests for project creation, membership, work allocation, and activation."""
 
 import uuid
+from datetime import UTC, timedelta
 from collections.abc import Generator
 
 import pytest
@@ -1176,6 +1177,40 @@ def test_project_member_uploads_valid_file_and_rejects_invalid_file_independentl
         DocumentVersion.document_id == document.id
     ).count() == version_count_before_delete
     assert storage_path.read_bytes() == original_bytes
+
+    # Bytes remain available until the complete 90-day retention period expires.
+    from app.models.document import DocumentVersion
+    from app.services.document_retention import purge_expired_document_bytes
+    from app.services.storage import LocalFileStorage
+
+    deleted_at = document.deleted_at
+    document.deleted_at = deleted_at - timedelta(days=89)
+    db.commit()
+    storage = LocalFileStorage(settings.private_storage_path)
+    too_early = purge_expired_document_bytes(db, storage, now=deleted_at)
+    assert too_early.eligible_versions == 0
+    assert storage_path.exists()
+
+    document.deleted_at = deleted_at
+    db.commit()
+    purge_time = deleted_at + timedelta(days=90, seconds=1)
+    purged = purge_expired_document_bytes(db, storage, now=purge_time)
+    assert purged.eligible_versions == version_count_before_delete
+    assert purged.purged_versions == version_count_before_delete
+    assert purged.failed_versions == 0
+    db.commit()
+    retained_versions = db.scalars(
+        select(DocumentVersion).where(DocumentVersion.document_id == document.id)
+    ).all()
+    assert len(retained_versions) == version_count_before_delete
+    assert all(item.bytes_deleted_at == purge_time for item in retained_versions)
+    assert all(
+        not (settings.private_storage_path / item.storage_key[:2] / item.storage_key).exists()
+        for item in retained_versions
+    )
+    repeated_purge = purge_expired_document_bytes(db, storage, now=purge_time)
+    assert repeated_purge.eligible_versions == 0
+    assert repeated_purge.purged_versions == 0
 
     deleted_download = client.get(
         download_url, headers={"Authorization": f"Bearer {member_token}"}
