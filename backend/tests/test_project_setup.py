@@ -9,8 +9,8 @@ from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from app.db.base import Base
-from app.models.identity import SystemRole, User, UserSystemRole
 from app.models.document import Document, DocumentVersion
+from app.models.identity import SystemRole, User, UserSystemRole
 from app.models.project import (
     FolderAssignment,
     FolderSchedule,
