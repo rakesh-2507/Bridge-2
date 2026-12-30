@@ -1284,6 +1284,20 @@ def test_project_member_uploads_valid_file_and_rejects_invalid_file_independentl
     project.status = "ACTIVE"
     db.commit()
 
+    # A document cannot be restored beneath a soft-deleted parent folder.
+    parent_folder = db.get(ProjectFolder, document.folder_id)
+    assert parent_folder is not None
+    parent_folder.deleted_at = datetime.now(UTC)
+    db.commit()
+    deleted_parent_restore = client.post(
+        f"/api/v1/projects/{project_id}/documents/{document.id}/restore",
+        headers={"Authorization": f"Bearer {admin_token}"},
+        json={"reason": "Restore beneath deleted folder"},
+    )
+    assert deleted_parent_restore.status_code == 409
+    parent_folder.deleted_at = None
+    db.commit()
+
     restored = client.post(
         f"/api/v1/projects/{project_id}/documents/{document.id}/restore",
         headers={"Authorization": f"Bearer {admin_token}"},
