@@ -1434,7 +1434,7 @@ def test_coordinator_can_hold_and_resume_project_schedule(api_data) -> None:
         ("ACTIVE", "ON_HOLD"),
         ("ON_HOLD", "ACTIVE"),
     ]
-    assert all(item["actor_user_id"] == str(data["admin"].id) for item in history.json())
+    assert all(item["actor_user_id"] == str(data["coordinator"].id) for item in history.json())
 
     member_token = client.post(
         "/api/v1/auth/login",
@@ -1556,3 +1556,12 @@ def test_admin_can_manage_project_lifecycle(api_data) -> None:
     resumed = client.post(f"/api/v1/projects/{project_id}/resume", headers=headers)
     assert resumed.status_code == 200, resumed.text
     assert resumed.json()["status"] == "ACTIVE"
+
+    history = client.get(f"/api/v1/projects/{project_id}/lifecycle-history", headers=headers)
+    assert history.status_code == 200, history.text
+    assert [(item["from_status"], item["to_status"]) for item in history.json()] == [
+        ("DRAFT", "ACTIVE"),
+        ("ACTIVE", "ON_HOLD"),
+        ("ON_HOLD", "ACTIVE"),
+    ]
+    assert all(item["actor_user_id"] == str(data["admin"].id) for item in history.json())

@@ -195,6 +195,7 @@ def _record_project_lifecycle(
             from_status=from_status,
             to_status=project.status,
             actor_user_id=actor_user_id,
+            occurred_at=datetime.now(UTC),
         )
     )
 
