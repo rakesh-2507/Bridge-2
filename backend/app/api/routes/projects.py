@@ -1,0 +1,478 @@
+"""Project creation, membership, work allocation, and activation endpoints."""
+
+import uuid
+from datetime import UTC, datetime
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy import or_, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app.api.dependencies.authorization import require_system_roles
+from app.api.routes.auth import get_current_user
+from app.core.config import settings
+from app.db.dependencies import get_db
+from app.models.identity import SystemRole, User, UserSystemRole
+from app.models.project import (
+    FolderAssignment,
+    Project,
+    ProjectCoordinatorAssignment,
+    ProjectFolder,
+    ProjectMember,
+    ProjectRoleAssignment,
+    ProjectTemplate,
+    TemplateVersion,
+    TemplateWorkRole,
+)
+from app.schemas.project import (
+    FolderAssignmentCreate,
+    FolderAssignmentResponse,
+    ProjectCreate,
+    ProjectMemberCreate,
+    ProjectMemberResponse,
+    ProjectResponse,
+    ProjectRoleAssignmentCreate,
+    ProjectRoleAssignmentResponse,
+)
+from app.services.project_setup import (
+    ProjectSetupError,
+    activate_project,
+    instantiate_project_template,
+    synchronize_role_folder_assignments,
+)
+
+router = APIRouter(prefix="/projects", tags=["projects"])
+
+
+def _has_role(db: Session, user_id: uuid.UUID, code: str) -> bool:
+    return db.scalar(
+        select(UserSystemRole.user_id)
+        .join(SystemRole, SystemRole.id == UserSystemRole.role_id)
+        .where(UserSystemRole.user_id == user_id, SystemRole.code == code)
+        .limit(1)
+    ) is not None
+
+
+def _coordinator_project(db: Session, project_id: uuid.UUID, user: User) -> Project:
+    project = db.scalar(
+        select(Project)
+        .join(
+            ProjectCoordinatorAssignment,
+            ProjectCoordinatorAssignment.project_id == Project.id,
+        )
+        .where(
+            Project.id == project_id,
+            ProjectCoordinatorAssignment.coordinator_user_id == user.id,
+            ProjectCoordinatorAssignment.is_active.is_(True),
+        )
+    )
+    if project is None or not _has_role(db, user.id, "COORDINATOR"):
+        raise HTTPException(status_code=404, detail="Project not found")
+    return project
+
+
+def _project_response(db: Session, project: Project) -> ProjectResponse:
+    coordinator_id = db.scalar(
+        select(ProjectCoordinatorAssignment.coordinator_user_id).where(
+            ProjectCoordinatorAssignment.project_id == project.id,
+            ProjectCoordinatorAssignment.is_active.is_(True),
+        )
+    )
+    return ProjectResponse(
+        id=str(project.id),
+        project_code=project.project_code,
+        name=project.name,
+        description=project.description,
+        template_version_id=str(project.template_version_id),
+        start_date=project.start_date,
+        calculated_end_date=project.calculated_end_date,
+        status=project.status,
+        coordinator_user_id=str(coordinator_id) if coordinator_id else None,
+    )
+
+
+def _member_response(member: ProjectMember) -> ProjectMemberResponse:
+    return ProjectMemberResponse(
+        id=str(member.id),
+        project_id=str(member.project_id),
+        user_id=str(member.user_id),
+        status=member.status,
+    )
+
+
+@router.post(
+    "",
+    response_model=ProjectResponse,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_system_roles("ADMIN"))],
+)
+def create_project(
+    body: ProjectCreate,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> ProjectResponse:
+    try:
+        version_id = uuid.UUID(body.template_version_id)
+        coordinator_id = uuid.UUID(body.coordinator_user_id)
+    except ValueError:
+        raise HTTPException(status_code=422, detail="Invalid template or Coordinator ID") from None
+
+    version = db.get(TemplateVersion, version_id)
+    if version is None or version.status != "PUBLISHED":
+        raise HTTPException(status_code=422, detail="A published template version is required")
+    template = db.get(ProjectTemplate, version.template_id)
+    if template is None or not template.is_active:
+        raise HTTPException(status_code=422, detail="The selected project template is inactive")
+
+    coordinator = db.get(User, coordinator_id)
+    if (
+        coordinator is None
+        or not coordinator.is_active
+        or not _has_role(db, coordinator_id, "COORDINATOR")
+    ):
+        raise HTTPException(
+            status_code=422,
+            detail="Coordinator must be an active organization user with the COORDINATOR role",
+        )
+    if db.scalar(select(Project.id).where(Project.project_code == body.project_code)):
+        raise HTTPException(status_code=409, detail="Project code already exists")
+
+    project = Project(
+        project_code=body.project_code.strip(),
+        name=body.name.strip(),
+        description=body.description,
+        template_version_id=version.id,
+        start_date=body.start_date,
+        status="DRAFT",
+        created_by=user.id,
+    )
+    db.add(project)
+    try:
+        db.flush()
+        db.add(
+            ProjectCoordinatorAssignment(
+                project_id=project.id,
+                coordinator_user_id=coordinator.id,
+                assigned_by=user.id,
+                is_active=True,
+            )
+        )
+        instantiate_project_template(db, project.id)
+        db.commit()
+    except ProjectSetupError as exc:
+        db.rollback()
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Project could not be created due to a conflict") from None
+    db.refresh(project)
+    return _project_response(db, project)
+
+
+@router.get("", response_model=list[ProjectResponse])
+def list_projects(
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[ProjectResponse]:
+    if _has_role(db, user.id, "ADMIN"):
+        projects = db.scalars(select(Project).order_by(Project.created_at.desc())).all()
+    else:
+        coordinator_ids = select(ProjectCoordinatorAssignment.project_id).where(
+            ProjectCoordinatorAssignment.coordinator_user_id == user.id,
+            ProjectCoordinatorAssignment.is_active.is_(True),
+        )
+        member_ids = select(ProjectMember.project_id).where(
+            ProjectMember.user_id == user.id,
+            ProjectMember.status == "ACTIVE",
+        )
+        if not (_has_role(db, user.id, "COORDINATOR") or _has_role(db, user.id, "PROJECT_MEMBER")):
+            raise HTTPException(status_code=403, detail="Project access is not permitted")
+        projects = db.scalars(
+            select(Project)
+            .where(or_(Project.id.in_(coordinator_ids), Project.id.in_(member_ids)))
+            .order_by(Project.created_at.desc())
+        ).all()
+    return [_project_response(db, project) for project in projects]
+
+
+@router.post(
+    "/{project_id}/members",
+    response_model=ProjectMemberResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def add_project_member(
+    project_id: uuid.UUID,
+    body: ProjectMemberCreate,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> ProjectMemberResponse:
+    project = _coordinator_project(db, project_id, user)
+    if project.status not in {"DRAFT", "ACTIVE"}:
+        raise HTTPException(status_code=409, detail="Project does not accept membership changes")
+    try:
+        target_user_id = uuid.UUID(body.user_id)
+    except ValueError:
+        raise HTTPException(status_code=422, detail="Invalid user ID") from None
+    target = db.get(User, target_user_id)
+    if (
+        target is None
+        or not target.is_active
+        or not _has_role(db, target_user_id, "PROJECT_MEMBER")
+    ):
+        raise HTTPException(
+            status_code=422,
+            detail="Project members must be active organization users with the PROJECT_MEMBER role",
+        )
+    existing = db.scalar(
+        select(ProjectMember).where(
+            ProjectMember.project_id == project.id,
+            ProjectMember.user_id == target.id,
+            ProjectMember.status == "ACTIVE",
+        )
+    )
+    if existing:
+        raise HTTPException(status_code=409, detail="User is already an active project member")
+    member = ProjectMember(
+        project_id=project.id,
+        user_id=target.id,
+        status="ACTIVE",
+        created_by=user.id,
+    )
+    db.add(member)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Membership already exists") from None
+    db.refresh(member)
+    return _member_response(member)
+
+
+@router.post(
+    "/{project_id}/role-assignments",
+    response_model=ProjectRoleAssignmentResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def assign_project_work_role(
+    project_id: uuid.UUID,
+    body: ProjectRoleAssignmentCreate,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> ProjectRoleAssignmentResponse:
+    project = _coordinator_project(db, project_id, user)
+    if project.status != "DRAFT":
+        raise HTTPException(status_code=409, detail="Work roles can only be assigned during project setup")
+    try:
+        member_id = uuid.UUID(body.project_member_id)
+        role_id = uuid.UUID(body.template_work_role_id)
+    except ValueError:
+        raise HTTPException(status_code=422, detail="Invalid project member or work role ID") from None
+    member = db.scalar(
+        select(ProjectMember).where(
+            ProjectMember.id == member_id,
+            ProjectMember.project_id == project.id,
+            ProjectMember.status == "ACTIVE",
+        )
+    )
+    role = db.get(TemplateWorkRole, role_id)
+    if member is None:
+        raise HTTPException(status_code=404, detail="Active project member not found")
+    if role is None or role.template_version_id != project.template_version_id:
+        raise HTTPException(status_code=404, detail="Template work role not found")
+    assignment = db.scalar(
+        select(ProjectRoleAssignment).where(
+            ProjectRoleAssignment.project_id == project.id,
+            ProjectRoleAssignment.project_member_id == member.id,
+            ProjectRoleAssignment.template_work_role_id == role.id,
+            ProjectRoleAssignment.status == "ACTIVE",
+        )
+    )
+    if assignment:
+        raise HTTPException(status_code=409, detail="Member already has this active work role")
+    assignment = ProjectRoleAssignment(
+        project_id=project.id,
+        template_version_id=project.template_version_id,
+        project_member_id=member.id,
+        template_work_role_id=role.id,
+        assigned_by=user.id,
+        status="ACTIVE",
+    )
+    db.add(assignment)
+    try:
+        db.flush()
+        synchronize_role_folder_assignments(db, project.id, user.id)
+        db.commit()
+    except (ProjectSetupError, IntegrityError) as exc:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Work role assignment conflicts with project setup") from exc
+    db.refresh(assignment)
+    return ProjectRoleAssignmentResponse(
+        id=str(assignment.id),
+        project_id=str(assignment.project_id),
+        project_member_id=str(assignment.project_member_id),
+        template_work_role_id=str(assignment.template_work_role_id),
+        status=assignment.status,
+    )
+
+
+@router.post(
+    "/{project_id}/folders/{folder_id}/assignments",
+    response_model=FolderAssignmentResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def assign_member_to_folder(
+    project_id: uuid.UUID,
+    folder_id: uuid.UUID,
+    body: FolderAssignmentCreate,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> FolderAssignmentResponse:
+    project = _coordinator_project(db, project_id, user)
+    if project.status not in {"DRAFT", "ACTIVE"}:
+        raise HTTPException(status_code=409, detail="Project does not accept assignment changes")
+    folder = db.scalar(
+        select(ProjectFolder).where(
+            ProjectFolder.id == folder_id,
+            ProjectFolder.project_id == project.id,
+            ProjectFolder.deleted_at.is_(None),
+        )
+    )
+    if folder is None:
+        raise HTTPException(status_code=404, detail="Folder not found")
+    try:
+        member_id = uuid.UUID(body.project_member_id)
+    except ValueError:
+        raise HTTPException(status_code=422, detail="Invalid project member ID") from None
+    member = db.scalar(
+        select(ProjectMember).join(User, User.id == ProjectMember.user_id).where(
+            ProjectMember.id == member_id,
+            ProjectMember.project_id == project.id,
+            ProjectMember.status == "ACTIVE",
+            User.is_active.is_(True),
+        )
+    )
+    if member is None:
+        raise HTTPException(status_code=404, detail="Active project member not found")
+    duplicate = db.scalar(
+        select(FolderAssignment.id).where(
+            FolderAssignment.project_folder_id == folder.id,
+            FolderAssignment.project_member_id == member.id,
+            FolderAssignment.status == "ACTIVE",
+        )
+    )
+    if duplicate:
+        raise HTTPException(status_code=409, detail="Member is already assigned to this folder")
+    has_assignee = db.scalar(
+        select(FolderAssignment.id).where(
+            FolderAssignment.project_folder_id == folder.id,
+            FolderAssignment.status == "ACTIVE",
+        ).limit(1)
+    )
+    assignment = FolderAssignment(
+        project_id=project.id,
+        project_folder_id=folder.id,
+        project_member_id=member.id,
+        assigned_by=user.id,
+        status="ACTIVE",
+        is_key_person=has_assignee is None,
+    )
+    db.add(assignment)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Folder assignment conflicts with an existing assignment") from None
+    db.refresh(assignment)
+    return FolderAssignmentResponse(
+        id=str(assignment.id),
+        project_id=str(assignment.project_id),
+        project_folder_id=str(assignment.project_folder_id),
+        project_member_id=str(assignment.project_member_id),
+        is_key_person=assignment.is_key_person,
+        status=assignment.status,
+    )
+
+
+@router.put(
+    "/{project_id}/folders/{folder_id}/key-person",
+    response_model=FolderAssignmentResponse,
+)
+def set_folder_key_person(
+    project_id: uuid.UUID,
+    folder_id: uuid.UUID,
+    body: FolderAssignmentCreate,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> FolderAssignmentResponse:
+    project = _coordinator_project(db, project_id, user)
+    if project.status not in {"DRAFT", "ACTIVE"}:
+        raise HTTPException(status_code=409, detail="Project does not accept Key Person changes")
+    folder = db.scalar(
+        select(ProjectFolder).where(
+            ProjectFolder.id == folder_id,
+            ProjectFolder.project_id == project.id,
+            ProjectFolder.deleted_at.is_(None),
+        )
+    )
+    if folder is None or folder.folder_source != "TEMPLATE":
+        raise HTTPException(status_code=404, detail="Official folder not found")
+    try:
+        member_id = uuid.UUID(body.project_member_id)
+    except ValueError:
+        raise HTTPException(status_code=422, detail="Invalid project member ID") from None
+    selected = db.scalar(
+        select(FolderAssignment)
+        .join(ProjectMember, ProjectMember.id == FolderAssignment.project_member_id)
+        .join(User, User.id == ProjectMember.user_id)
+        .where(
+            FolderAssignment.project_id == project.id,
+            FolderAssignment.project_folder_id == folder.id,
+            FolderAssignment.project_member_id == member_id,
+            FolderAssignment.status == "ACTIVE",
+            ProjectMember.status == "ACTIVE",
+            User.is_active.is_(True),
+        )
+    )
+    if selected is None:
+        raise HTTPException(status_code=404, detail="Active direct folder assignment not found")
+    current = db.scalars(
+        select(FolderAssignment).where(
+            FolderAssignment.project_folder_id == folder.id,
+            FolderAssignment.status == "ACTIVE",
+            FolderAssignment.is_key_person.is_(True),
+        )
+    ).all()
+    for assignment in current:
+        assignment.is_key_person = False
+    selected.is_key_person = True
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Key Person selection conflicts with an update") from None
+    db.refresh(selected)
+    return FolderAssignmentResponse(
+        id=str(selected.id),
+        project_id=str(selected.project_id),
+        project_folder_id=str(selected.project_folder_id),
+        project_member_id=str(selected.project_member_id),
+        is_key_person=selected.is_key_person,
+        status=selected.status,
+    )
+
+
+@router.post("/{project_id}/activate", response_model=ProjectResponse)
+def activate_project_endpoint(
+    project_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> ProjectResponse:
+    project = _coordinator_project(db, project_id, user)
+    try:
+        activate_project(db, project.id)
+        db.commit()
+    except ProjectSetupError as exc:
+        db.rollback()
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    db.refresh(project)
+    return _project_response(db, project)

@@ -1,0 +1,64 @@
+"""Project API request and response schemas."""
+
+from datetime import date
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class ProjectCreate(BaseModel):
+    project_code: str = Field(min_length=2, max_length=50)
+    name: str = Field(min_length=2, max_length=180)
+    description: str | None = Field(default=None, max_length=5000)
+    template_version_id: str
+    start_date: date
+    coordinator_user_id: str
+
+
+class ProjectResponse(BaseModel):
+    id: str
+    project_code: str
+    name: str
+    description: str | None
+    template_version_id: str
+    start_date: date
+    calculated_end_date: date | None
+    status: str
+    coordinator_user_id: str | None
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class ProjectMemberCreate(BaseModel):
+    user_id: str
+
+
+class ProjectMemberResponse(BaseModel):
+    id: str
+    project_id: str
+    user_id: str
+    status: str
+
+
+class ProjectRoleAssignmentCreate(BaseModel):
+    project_member_id: str
+    template_work_role_id: str
+
+
+class ProjectRoleAssignmentResponse(BaseModel):
+    id: str
+    project_id: str
+    project_member_id: str
+    template_work_role_id: str
+    status: str
+
+
+class FolderAssignmentCreate(BaseModel):
+    project_member_id: str
+
+
+class FolderAssignmentResponse(BaseModel):
+    id: str
+    project_id: str
+    project_folder_id: str
+    project_member_id: str
+    is_key_person: bool
+    status: str

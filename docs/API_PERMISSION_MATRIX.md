@@ -24,22 +24,6 @@ System roles and template work roles remain separate. Template work-role assignm
 7. Notifications are recipient-private. A user can read/update only their own notifications.
 8. Content ownership is independent of Admin/Coordinator role: creator may rename own member-created folder/document within writable scope; original uploader may soft-delete own document; creator may soft-delete only an empty member-created folder. No cascading delete and no Coordinator content-ownership override. Exceptional Admin repair must be explicit, reasoned, and audited.
 
-## Domain action matrix
-
-| API/resource area | Admin | Coordinator (assigned project only) | Project Member | Key Person (exact folder) |
-|---|---|---|---|---|
-| Organization users | Create, update, deactivate/reactivate | No organization-user administration | No | No |
-| Templates and template versions | Create/edit/publish immutable versions | Read project snapshot as needed; no template mutation | No template administration | No template administration |
-| Project creation/setup | Create project from published template; assign Coordinator | Complete project setup within assigned project | No project setup authority | No project setup authority |
-| Project membership | Organization/project administration subject to explicit endpoint policy | Add/remove existing active organization users; record removal reason | No membership administration | No membership administration |
-| Folder structure | Template structure administration; exceptional audited repair only | Manage project work structure within project workflow | Create nested member folders within assigned writable areas; cannot delete official template folders | Same as member; no additional structure privilege |
-| Folder assignments and Key Person | Organization-level exceptional administration only where explicitly exposed | Assign members; select/replace Key Person; resolve assignment readiness | No assignment administration | No assignment administration |
-| Schedule/dependencies | Exceptional audited lifecycle/repair only | Set and revise dates/durations/FS dependencies; prevent cycles; manage hold/reopen/completion workflows | No schedule administration | Submit delay explanation for exact folder |
-| Official progress | No ordinary member-progress override | View project progress; no impersonation of Key Person | No, unless also Key Person for exact folder | Update exact designated folder only |
-| Files/documents | No automatic ownership override | No automatic ownership override | Browse assigned/inherited scope; upload to writable folders; own-content actions only | Same as member; Key Person status adds no file ownership |
-| Notifications | Own notifications only | Own notifications only | Own notifications only | Own notifications only |
-| Audit history | Organization scope | Assigned-project scope | Only explicitly exposed user-visible history | Only explicitly exposed user-visible history |
-
 ## HTTP authorization outcomes
 
 - **401 Unauthorized:** missing, invalid, expired, or revoked authentication/session.
@@ -60,6 +44,18 @@ System roles and template work roles remain separate. Template work-role assignm
 
 A system-role or permission dependency is only one layer. It is not a substitute for project/folder scope, ownership, or workflow-state validation.
 
+## Implemented project routes
+
+| Method | Path | Authority | Behavior |
+|---|---|---|---|
+| POST | /api/v1/projects | Admin | Create a DRAFT project from a published template, assign its Coordinator, instantiate folders and schedules |
+| GET | /api/v1/projects | Admin, assigned Coordinator, active Project Member | List only projects visible to the caller |
+| POST | /api/v1/projects/{project_id}/members | Assigned Coordinator | Add an existing active organization user with PROJECT_MEMBER system role |
+| POST | /api/v1/projects/{project_id}/role-assignments | Assigned Coordinator | Assign a template work role to an active project member during DRAFT setup |
+| POST | /api/v1/projects/{project_id}/folders/{folder_id}/assignments | Assigned Coordinator | Create a direct folder assignment; first assignee becomes Key Person |
+| PUT | /api/v1/projects/{project_id}/folders/{folder_id}/key-person | Assigned Coordinator | Select or replace the exact folder's active Key Person |
+| POST | /api/v1/projects/{project_id}/activate | Assigned Coordinator | Validate setup and activate only when every official folder is ready |
+
 ## Current route inventory
 
-The current backend exposes health and authentication routes only. The domain rows above are the authorization contract for the project/template/folder/file/notification routes as those routers are implemented. Add concrete route paths and stable permission codes in the same change that introduces each route; do not seed speculative permissions before endpoint contracts exist.
+The backend also exposes health and authentication routes. New domain routes must be added to this inventory in the same change as their implementation.
