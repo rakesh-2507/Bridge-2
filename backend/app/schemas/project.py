@@ -78,6 +78,10 @@ class FolderAssignmentCreate(BaseModel):
     project_member_id: str
 
 
+class FolderAssignmentRevoke(BaseModel):
+    replacement_key_person_member_id: str | None = None
+
+
 class FolderAssignmentResponse(BaseModel):
     id: str
     project_id: str

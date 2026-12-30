@@ -61,6 +61,7 @@ A system-role or permission dependency is only one layer. It is not a substitute
 | POST | /api/v1/projects/{project_id}/role-assignments | Assigned Coordinator | Assign a template work role to an active project member during DRAFT setup |
 | POST | /api/v1/projects/{project_id}/folders/{folder_id}/assignments | Assigned Coordinator | Create a direct folder assignment; first assignee becomes Key Person |
 | PUT | /api/v1/projects/{project_id}/folders/{folder_id}/key-person | Assigned Coordinator | Select or replace the exact folder's active Key Person |
+| POST | /api/v1/projects/{project_id}/folders/{folder_id}/assignments/{assignment_id}/revoke | Assigned Coordinator | Revoke a direct assignment, preserve history, and replace a Key Person before revocation; official folders retain at least one active direct assignee |
 | POST | /api/v1/projects/{project_id}/activate | Assigned Coordinator | Validate setup and activate only when every official folder is ready |
 
 ## Current route inventory

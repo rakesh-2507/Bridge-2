@@ -648,3 +648,77 @@ def test_admin_replaces_project_coordinator_and_history_is_preserved(api_data) -
     )
     assert history.status_code == 200
     assert len(history.json()) == 2
+
+
+def test_coordinator_revokes_folder_assignment_and_replaces_key_person(api_data) -> None:
+    client, db, data = api_data
+    from app.core.security import hash_password
+
+    for key in ("admin", "coordinator", "member", "member2"):
+        data[key].password_hash = hash_password("Api-Test-Password-42")
+    db.commit()
+    admin_token = client.post(
+        "/api/v1/auth/login",
+        json={"email": data["admin"].email, "password": "Api-Test-Password-42"},
+    ).json()["access_token"]
+    created = client.post(
+        "/api/v1/projects",
+        headers={"Authorization": f"Bearer {admin_token}"},
+        json={
+            "project_code": "API-010",
+            "name": "Assignment Revocation Project",
+            "template_version_id": str(data["template_version"].id),
+            "start_date": "2027-10-01",
+            "coordinator_user_id": str(data["coordinator"].id),
+        },
+    )
+    assert created.status_code == 201, created.text
+    project_id = created.json()["id"]
+    coordinator_token = client.post(
+        "/api/v1/auth/login",
+        json={"email": data["coordinator"].email, "password": "Api-Test-Password-42"},
+    ).json()["access_token"]
+    headers = {"Authorization": f"Bearer {coordinator_token}"}
+    members = []
+    for key in ("member", "member2"):
+        response = client.post(
+            f"/api/v1/projects/{project_id}/members",
+            headers=headers,
+            json={"user_id": str(data[key].id)},
+        )
+        assert response.status_code == 201, response.text
+        members.append(response.json()["id"])
+
+    folder = db.scalar(
+        select(ProjectFolder).where(ProjectFolder.project_id == uuid.UUID(project_id))
+    )
+    assignments = []
+    for member_id in members:
+        response = client.post(
+            f"/api/v1/projects/{project_id}/folders/{folder.id}/assignments",
+            headers=headers,
+            json={"project_member_id": member_id},
+        )
+        assert response.status_code == 201, response.text
+        assignments.append(response.json())
+    assert assignments[0]["is_key_person"] is True
+    assert assignments[1]["is_key_person"] is False
+
+    revoked = client.post(
+        f"/api/v1/projects/{project_id}/folders/{folder.id}/assignments/{assignments[0]['id']}/revoke",
+        headers=headers,
+        json={"replacement_key_person_member_id": members[1]},
+    )
+    assert revoked.status_code == 200, revoked.text
+    assert revoked.json()["status"] == "REVOKED"
+    assert revoked.json()["is_key_person"] is False
+    replacement = db.get(FolderAssignment, uuid.UUID(assignments[1]["id"]))
+    assert replacement.is_key_person is True
+
+    blocked = client.post(
+        f"/api/v1/projects/{project_id}/folders/{folder.id}/assignments/{assignments[1]['id']}/revoke",
+        headers=headers,
+        json={},
+    )
+    assert blocked.status_code == 409
+    assert db.get(FolderAssignment, uuid.UUID(assignments[1]["id"])).status == "ACTIVE"

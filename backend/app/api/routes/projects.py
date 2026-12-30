@@ -26,6 +26,7 @@ from app.models.project import (
 from app.schemas.project import (
     FolderAssignmentCreate,
     FolderAssignmentResponse,
+    FolderAssignmentRevoke,
     ProjectCoordinatorAssignmentResponse,
     ProjectCoordinatorReplace,
     ProjectCreate,
