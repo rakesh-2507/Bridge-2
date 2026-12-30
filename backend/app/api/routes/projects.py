@@ -713,11 +713,13 @@ def assign_member_to_folder(
     if project.status not in {"DRAFT", "ACTIVE"}:
         raise HTTPException(status_code=409, detail="Project does not accept assignment changes")
     folder = db.scalar(
-        select(ProjectFolder).where(
+        select(ProjectFolder)
+        .where(
             ProjectFolder.id == folder_id,
             ProjectFolder.project_id == project.id,
             ProjectFolder.deleted_at.is_(None),
         )
+        .with_for_update()
     )
     if folder is None:
         raise HTTPException(status_code=404, detail="Folder not found")
@@ -910,11 +912,13 @@ def set_folder_key_person(
     if project.status not in {"DRAFT", "ACTIVE"}:
         raise HTTPException(status_code=409, detail="Project does not accept Key Person changes")
     folder = db.scalar(
-        select(ProjectFolder).where(
+        select(ProjectFolder)
+        .where(
             ProjectFolder.id == folder_id,
             ProjectFolder.project_id == project.id,
             ProjectFolder.deleted_at.is_(None),
         )
+        .with_for_update()
     )
     if folder is None or folder.folder_source != "TEMPLATE":
         raise HTTPException(status_code=404, detail="Official folder not found")
@@ -937,6 +941,7 @@ def set_folder_key_person(
             User.is_active.is_(True),
             SystemRole.code == "PROJECT_MEMBER",
         )
+        .with_for_update()
     )
     if selected is None:
         raise HTTPException(status_code=404, detail="Active direct folder assignment not found")
