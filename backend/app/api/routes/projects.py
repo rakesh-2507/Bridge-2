@@ -10,7 +10,7 @@ from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
 from fastapi.responses import StreamingResponse
-from sqlalchemy import func, or_, select
+from sqlalchemy import exists, func, or_, select
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -22,6 +22,7 @@ from app.models.document import Document, DocumentRestoreAudit, DocumentVersion
 from app.models.identity import SystemRole, User, UserSystemRole
 from app.models.project import (
     FolderAssignment,
+    FolderDelayRequest,
     FolderProgressAudit,
     FolderSchedule,
     Project,
@@ -31,6 +32,7 @@ from app.models.project import (
     ProjectMember,
     ProjectRoleAssignment,
     ProjectTemplate,
+    ScheduleDependency,
     TemplateVersion,
     TemplateWorkRole,
 )
@@ -39,6 +41,10 @@ from app.schemas.project import (
     DocumentRename,
     DocumentRestore,
     FolderAssignmentCreate,
+    FolderDelayRequestCreate,
+    FolderDelayRequestDecision,
+    FolderDelayRequestReject,
+    FolderDelayRequestResponse,
     FolderAssignmentResponse,
     FolderAssignmentRevoke,
     FolderProgressAuditResponse,
@@ -130,6 +136,76 @@ def _member_folder_access(
         raise HTTPException(status_code=404, detail="Folder not found")
     return project, member, folder
 
+
+
+def _overdue_schedule_for_scope(
+    db: Session, project_id: uuid.UUID, folder_id: uuid.UUID
+) -> FolderSchedule | None:
+    """Find an overdue official leaf folder within this folder's inherited access scope."""
+    ancestors = select(
+        ProjectFolder.id, ProjectFolder.parent_folder_id
+    ).where(
+        ProjectFolder.id == folder_id,
+        ProjectFolder.project_id == project_id,
+        ProjectFolder.deleted_at.is_(None),
+    ).cte(name="overdue_folder_ancestors", recursive=True)
+    ancestors = ancestors.union(
+        select(ProjectFolder.id, ProjectFolder.parent_folder_id)
+        .join(ancestors, ProjectFolder.id == ancestors.c.parent_folder_id)
+        .where(
+            ProjectFolder.project_id == project_id,
+            ProjectFolder.deleted_at.is_(None),
+        )
+    )
+    has_official_children = exists(
+        select(ProjectFolder.id).where(
+            ProjectFolder.project_id == project_id,
+            ProjectFolder.parent_folder_id == ProjectFolder.id,
+            ProjectFolder.folder_source == "TEMPLATE",
+            ProjectFolder.deleted_at.is_(None),
+        )
+    )
+    today = datetime.now(UTC).date()
+    return db.scalar(
+        select(FolderSchedule)
+        .join(ancestors, ancestors.c.id == FolderSchedule.project_folder_id)
+        .join(ProjectFolder, ProjectFolder.id == FolderSchedule.project_folder_id)
+        .where(
+            FolderSchedule.project_id == project_id,
+            ProjectFolder.folder_source == "TEMPLATE",
+            ProjectFolder.deleted_at.is_(None),
+            ~has_official_children,
+            FolderSchedule.planned_end_date < today,
+            FolderSchedule.progress_percentage < 100,
+        )
+        .order_by(FolderSchedule.planned_end_date, FolderSchedule.project_folder_id)
+        .limit(1)
+    )
+
+
+def _ensure_folder_not_overdue(
+    db: Session, project_id: uuid.UUID, folder_id: uuid.UUID
+) -> None:
+    overdue = _overdue_schedule_for_scope(db, project_id, folder_id)
+    if overdue is not None:
+        raise HTTPException(
+            status_code=409,
+            detail="Member work is locked because an official folder is overdue. Its Key Person may submit a delay request.",
+        )
+
+
+def _is_folder_key_person(
+    db: Session, project_id: uuid.UUID, folder_id: uuid.UUID, member_id: uuid.UUID
+) -> bool:
+    return db.scalar(
+        select(FolderAssignment.id).where(
+            FolderAssignment.project_id == project_id,
+            FolderAssignment.project_folder_id == folder_id,
+            FolderAssignment.project_member_id == member_id,
+            FolderAssignment.status == "ACTIVE",
+            FolderAssignment.is_key_person.is_(True),
+        )
+    ) is not None
 
 def _folder_response(folder: ProjectFolder) -> ProjectFolderResponse:
     return ProjectFolderResponse(
