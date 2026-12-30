@@ -18,7 +18,7 @@ try {
 finally { Pop-Location }
 
 Start-Process powershell -ArgumentList @("-NoExit", "-Command", "Set-Location '$Backend'; .\.venv\Scripts\Activate.ps1; uvicorn app.main:app --reload")
-Start-Process powershell -ArgumentList @("-NoExit", "-Command", "Set-Location '$Frontend'; npm.cmd run dev")
+Start-Process powershell -WorkingDirectory $Frontend -ArgumentList @("-NoExit", "-Command", "npm.cmd run dev")
 Write-Host "Backend: http://localhost:8000/docs" -ForegroundColor Green
 Write-Host "Frontend: http://localhost:5173" -ForegroundColor Green
 Write-Host "Readiness: http://localhost:8000/api/v1/health/ready" -ForegroundColor Green
