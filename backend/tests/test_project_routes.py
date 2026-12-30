@@ -1184,6 +1184,8 @@ def test_project_member_uploads_valid_file_and_rejects_invalid_file_independentl
     from app.services.storage import LocalFileStorage
 
     deleted_at = document.deleted_at
+    if deleted_at.tzinfo is None:
+        deleted_at = deleted_at.replace(tzinfo=UTC)
     document.deleted_at = deleted_at - timedelta(days=89)
     db.commit()
     storage = LocalFileStorage(settings.private_storage_path)
@@ -1203,7 +1205,11 @@ def test_project_member_uploads_valid_file_and_rejects_invalid_file_independentl
         select(DocumentVersion).where(DocumentVersion.document_id == document.id)
     ).all()
     assert len(retained_versions) == version_count_before_delete
-    assert all(item.bytes_deleted_at == purge_time for item in retained_versions)
+    assert all(
+        item.bytes_deleted_at is not None
+        and item.bytes_deleted_at.replace(tzinfo=UTC) == purge_time
+        for item in retained_versions
+    )
     assert all(
         not (settings.private_storage_path / item.storage_key[:2] / item.storage_key).exists()
         for item in retained_versions
