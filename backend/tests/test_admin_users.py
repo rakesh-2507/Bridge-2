@@ -13,7 +13,7 @@ from app.core.security import hash_password, verify_password
 from app.db.base import Base
 from app.db.dependencies import get_db
 from app.main import app
-from app.models.identity import SystemRole, User, UserSystemRole
+from app.models.identity import AuthSession, SystemRole, User, UserLifecycleAudit, UserSystemRole
 
 
 @pytest.fixture
@@ -241,3 +241,59 @@ def test_admin_can_list_system_roles(client: TestClient, admin_user: User) -> No
         "COORDINATOR",
         "PROJECT_MEMBER",
     }
+
+
+def test_admin_can_deactivate_and_reactivate_user_without_restoring_assignments(
+    client: TestClient, admin_user: User, test_db: Session
+) -> None:
+    headers = _admin_headers(client)
+    created = client.post("/api/v1/admin/users", headers=headers, json={
+        "full_name": "Lifecycle User", "email": "lifecycle@example.test",
+        "password": "Initial-Password-42",
+    })
+    assert created.status_code == 201
+    target_id = uuid.UUID(created.json()["id"])
+    login = client.post("/api/v1/auth/login", json={
+        "email": "lifecycle@example.test", "password": "Initial-Password-42"
+    })
+    assert login.status_code == 200
+    session = test_db.scalar(select(AuthSession).where(AuthSession.user_id == target_id))
+    assert session is not None and session.revoked_at is None
+
+    deactivated = client.post(f"/api/v1/admin/users/{target_id}/deactivate", headers=headers,
+                              json={"reason": "Employment ended"})
+    assert deactivated.status_code == 200
+    assert deactivated.json()["user"]["is_active"] is False
+    test_db.refresh(session)
+    assert session.revoked_at is not None
+    assert client.get("/api/v1/admin/users", headers={
+        "Authorization": f"Bearer {login.json()['access_token']}"
+    }).status_code == 401
+
+    reactivated = client.post(f"/api/v1/admin/users/{target_id}/reactivate", headers=headers,
+                              json={"reason": "Returning to organization"})
+    assert reactivated.status_code == 200
+    assert reactivated.json()["user"]["is_active"] is True
+    assert test_db.scalar(select(func.count(UserLifecycleAudit.id)).where(
+        UserLifecycleAudit.user_id == target_id
+    )) == 2
+
+
+def test_admin_cannot_deactivate_last_active_admin(
+    client: TestClient, admin_user: User
+) -> None:
+    response = client.post(f"/api/v1/admin/users/{admin_user.id}/deactivate",
+                           headers=_admin_headers(client), json={"reason": "Test"})
+    assert response.status_code == 409
+
+
+def test_user_lifecycle_requires_nonblank_reason(
+    client: TestClient, admin_user: User
+) -> None:
+    created = client.post("/api/v1/admin/users", headers=_admin_headers(client), json={
+        "full_name": "Reason User", "email": "reason@example.test",
+        "password": "Initial-Password-42",
+    })
+    response = client.post(f"/api/v1/admin/users/{created.json()['id']}/deactivate",
+                           headers=_admin_headers(client), json={"reason": "   "})
+    assert response.status_code == 422

@@ -3,7 +3,7 @@
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import delete, func, or_, select
+from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -17,7 +17,7 @@ from app.models.identity import (
     User,
     UserSystemRole,
 )
-from app.schemas.admin_users import (
+from app.models.project import (\n    FolderAssignment,\n    ProjectCoordinatorAssignment,\n    ProjectMember,\n    ProjectRoleAssignment,\n)\nfrom app.schemas.admin_users import (
     AdminSystemRoleResponse,
     AdminUserCreate,
     AdminUserListResponse,
@@ -239,3 +239,136 @@ def list_system_roles(db: Session = Depends(get_db)) -> list[AdminSystemRoleResp
         )
         for role in roles
     ]
+
+
+@router.post("/users/{user_id}/deactivate", response_model=AdminUserLifecycleResponse)
+def deactivate_user(
+    user_id: uuid.UUID,
+    body: AdminUserLifecycleRequest,
+    actor: User = Depends(admin_required),
+    db: Session = Depends(get_db),
+) -> AdminUserLifecycleResponse:
+    now = datetime.now(UTC)
+    user = db.scalar(select(User).where(User.id == user_id).with_for_update())
+    if user is None:
+        raise HTTPException(status_code=404, detail="User not found")
+    if not user.is_active:
+        raise HTTPException(status_code=409, detail="User is already inactive")
+
+    admin_role = db.scalar(select(SystemRole).where(SystemRole.code == "ADMIN").with_for_update())
+    if admin_role is not None:
+        is_admin = db.scalar(select(UserSystemRole.user_id).where(
+            UserSystemRole.user_id == user.id, UserSystemRole.role_id == admin_role.id
+        )) is not None
+        if is_admin:
+            count = db.scalar(select(func.count(User.id)).join(
+                UserSystemRole, UserSystemRole.user_id == User.id
+            ).where(User.is_active.is_(True), UserSystemRole.role_id == admin_role.id)) or 0
+            if count <= 1:
+                raise HTTPException(status_code=409, detail="The last active administrator cannot be deactivated")
+
+    coordinator_rows = db.scalars(select(ProjectCoordinatorAssignment).where(
+        ProjectCoordinatorAssignment.coordinator_user_id == user.id,
+        ProjectCoordinatorAssignment.is_active.is_(True),
+    ).with_for_update()).all()
+    replacements: dict[uuid.UUID, User] = {}
+    for assignment in coordinator_rows:
+        raw_id = body.coordinator_replacements.get(str(assignment.project_id))
+        if raw_id is None:
+            raise HTTPException(status_code=409, detail={
+                "message": "A replacement Coordinator is required for every active Coordinator assignment",
+                "project_id": str(assignment.project_id),
+            })
+        try:
+            replacement_id = uuid.UUID(raw_id)
+        except ValueError:
+            raise HTTPException(status_code=422, detail="Invalid replacement Coordinator user ID") from None
+        replacement = db.get(User, replacement_id)
+        if replacement is None or not replacement.is_active or replacement.id == user.id:
+            raise HTTPException(status_code=422, detail="Replacement Coordinator must be another active user")
+        has_role = db.scalar(select(UserSystemRole.user_id).join(
+            SystemRole, SystemRole.id == UserSystemRole.role_id
+        ).where(UserSystemRole.user_id == replacement.id, SystemRole.code == "COORDINATOR"))
+        if has_role is None:
+            raise HTTPException(status_code=422, detail="Replacement user must have the COORDINATOR system role")
+        replacements[assignment.project_id] = replacement
+
+    user.is_active = False
+    db.execute(update(AuthSession).where(
+        AuthSession.user_id == user.id, AuthSession.revoked_at.is_(None)
+    ).values(revoked_at=now))
+    members = db.scalars(select(ProjectMember).where(
+        ProjectMember.user_id == user.id, ProjectMember.status == "ACTIVE"
+    ).with_for_update()).all()
+    member_ids = [member.id for member in members]
+    for member in members:
+        member.status = "REMOVED"
+        member.left_at = now
+        member.removal_reason = body.reason
+
+    folder_assignments = []
+    role_assignments = []
+    if member_ids:
+        folder_assignments = db.scalars(select(FolderAssignment).where(
+            FolderAssignment.project_member_id.in_(member_ids), FolderAssignment.status == "ACTIVE"
+        ).with_for_update()).all()
+        for assignment in folder_assignments:
+            assignment.is_key_person = False
+            assignment.status = "REVOKED"
+            assignment.ended_at = now
+        role_assignments = db.scalars(select(ProjectRoleAssignment).where(
+            ProjectRoleAssignment.project_member_id.in_(member_ids), ProjectRoleAssignment.status == "ACTIVE"
+        ).with_for_update()).all()
+        for assignment in role_assignments:
+            assignment.status = "ENDED"
+            assignment.ended_at = now
+
+    for assignment in coordinator_rows:
+        assignment.is_active = False
+        assignment.ended_at = now
+        assignment.reason = body.reason
+        replacement = replacements[assignment.project_id]
+        db.add(ProjectCoordinatorAssignment(
+            project_id=assignment.project_id,
+            coordinator_user_id=replacement.id,
+            assigned_by=actor.id,
+            reason=f"Replacement following user deactivation: {body.reason}",
+            is_active=True,
+        ))
+
+    db.add(UserLifecycleAudit(
+        user_id=user.id, actor_user_id=actor.id, action="DEACTIVATED", reason=body.reason
+    ))
+    db.commit()
+    db.refresh(user)
+    roles = _role_codes_by_user(db, [user.id]).get(user.id, [])
+    return AdminUserLifecycleResponse(
+        user=_user_response(user, roles), action="DEACTIVATED",
+        affected_project_memberships=len(members), revoked_folder_assignments=len(folder_assignments),
+        ended_work_role_assignments=len(role_assignments), ended_coordinator_assignments=len(coordinator_rows),
+        revoked_sessions=db.scalar(select(func.count(AuthSession.id)).where(
+            AuthSession.user_id == user.id, AuthSession.revoked_at.is_not(None)
+        )) or 0,
+    )
+
+
+@router.post("/users/{user_id}/reactivate", response_model=AdminUserLifecycleResponse)
+def reactivate_user(
+    user_id: uuid.UUID,
+    body: AdminUserLifecycleRequest,
+    actor: User = Depends(admin_required),
+    db: Session = Depends(get_db),
+) -> AdminUserLifecycleResponse:
+    user = db.scalar(select(User).where(User.id == user_id).with_for_update())
+    if user is None:
+        raise HTTPException(status_code=404, detail="User not found")
+    if user.is_active:
+        raise HTTPException(status_code=409, detail="User is already active")
+    user.is_active = True
+    db.add(UserLifecycleAudit(
+        user_id=user.id, actor_user_id=actor.id, action="REACTIVATED", reason=body.reason
+    ))
+    db.commit()
+    db.refresh(user)
+    roles = _role_codes_by_user(db, [user.id]).get(user.id, [])
+    return AdminUserLifecycleResponse(user=_user_response(user, roles), action="REACTIVATED")

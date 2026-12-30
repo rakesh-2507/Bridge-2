@@ -82,3 +82,26 @@ class AdminSystemRoleResponse(BaseModel):
     name: str
     description: str | None
     permissions: list[str]
+
+
+class AdminUserLifecycleRequest(BaseModel):
+    reason: str = Field(min_length=1, max_length=2000)
+    coordinator_replacements: dict[str, str] = Field(default_factory=dict)
+
+    @field_validator("reason")
+    @classmethod
+    def validate_reason(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("A nonblank reason is required")
+        return value
+
+
+class AdminUserLifecycleResponse(BaseModel):
+    user: AdminUserResponse
+    action: str
+    affected_project_memberships: int = 0
+    revoked_folder_assignments: int = 0
+    ended_work_role_assignments: int = 0
+    ended_coordinator_assignments: int = 0
+    revoked_sessions: int = 0
