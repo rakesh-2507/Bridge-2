@@ -10,7 +10,7 @@ from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
 from fastapi.responses import StreamingResponse
-from sqlalchemy import exists, func, or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import aliased, Session
 
@@ -141,7 +141,7 @@ def _member_folder_access(
 def _overdue_schedule_for_scope(
     db: Session, project_id: uuid.UUID, folder_id: uuid.UUID
 ) -> FolderSchedule | None:
-    """Find an overdue official leaf folder within this folder's inherited access scope."""
+    """Find overdue incomplete official folders in this folder's inherited access scope."""
     ancestors = select(
         ProjectFolder.id, ProjectFolder.parent_folder_id
     ).where(
@@ -157,30 +157,50 @@ def _overdue_schedule_for_scope(
             ProjectFolder.deleted_at.is_(None),
         )
     )
-    child_folder = aliased(ProjectFolder)
-    has_official_children = exists(
-        select(child_folder.id).where(
-            child_folder.project_id == project_id,
-            child_folder.parent_folder_id == ProjectFolder.id,
-            child_folder.folder_source == "TEMPLATE",
-            child_folder.deleted_at.is_(None),
-        )
-    )
-    today = datetime.now(UTC).date()
-    return db.scalar(
-        select(FolderSchedule)
-        .join(ancestors, ancestors.c.id == FolderSchedule.project_folder_id)
-        .join(ProjectFolder, ProjectFolder.id == FolderSchedule.project_folder_id)
-        .where(
-            FolderSchedule.project_id == project_id,
+    ancestor_ids = set(db.scalars(select(ancestors.c.id)).all())
+    if not ancestor_ids:
+        return None
+
+    official_folders = db.scalars(
+        select(ProjectFolder).where(
+            ProjectFolder.project_id == project_id,
             ProjectFolder.folder_source == "TEMPLATE",
             ProjectFolder.deleted_at.is_(None),
-            ~has_official_children,
-            FolderSchedule.planned_end_date < today,
-            FolderSchedule.progress_percentage < 100,
         )
-        .order_by(FolderSchedule.planned_end_date, FolderSchedule.project_folder_id)
-        .limit(1)
+    ).all()
+    schedules = db.scalars(
+        select(FolderSchedule).where(FolderSchedule.project_id == project_id)
+    ).all()
+    schedule_by_folder = {item.project_folder_id: item for item in schedules}
+    children_by_folder: dict[uuid.UUID, list[uuid.UUID]] = {}
+    for item in official_folders:
+        if item.parent_folder_id is not None:
+            children_by_folder.setdefault(item.parent_folder_id, []).append(item.id)
+
+    today = datetime.now(UTC).date()
+    overdue: list[FolderSchedule] = []
+    for folder in official_folders:
+        if folder.id not in ancestor_ids:
+            continue
+        schedule = schedule_by_folder.get(folder.id)
+        if schedule is None or schedule.planned_end_date >= today:
+            continue
+        if children_by_folder.get(folder.id):
+            try:
+                percentage = calculate_official_descendant_leaf_progress(
+                    folder.id, official_folders, schedules
+                )
+            except ValueError:
+                percentage = 0
+        else:
+            percentage = schedule.progress_percentage
+        if percentage < 100:
+            overdue.append(schedule)
+
+    return min(
+        overdue,
+        key=lambda item: (item.planned_end_date, str(item.project_folder_id)),
+        default=None,
     )
 
 
