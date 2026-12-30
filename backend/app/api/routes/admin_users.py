@@ -110,7 +110,9 @@ def create_user(
         db.commit()
     except IntegrityError:
         db.rollback()
-        raise HTTPException(status_code=409, detail="A user with this email already exists") from None
+        raise HTTPException(
+            status_code=409, detail="A user with this email already exists"
+        ) from None
     db.refresh(user)
     return _user_response(user, [role.code for role in roles])
 
