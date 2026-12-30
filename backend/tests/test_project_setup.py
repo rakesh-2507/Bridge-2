@@ -73,7 +73,8 @@ def setup_data(db: Session) -> dict[str, object]:
     db.flush()
     root = TemplateFolder(template_version_id=version.id, name="Root", sort_order=1)
     child = TemplateFolder(template_version_id=version.id, name="Child", sort_order=2)
-    db.add_all([root, child])
+    sibling = TemplateFolder(template_version_id=version.id, name="Sibling", sort_order=3)
+    db.add_all([root, child, sibling])
     db.flush()
     child.parent_folder_id = root.id
     role = TemplateWorkRole(template_version_id=version.id, name="Engineer")
@@ -92,10 +93,13 @@ def setup_data(db: Session) -> dict[str, object]:
         TemplateFolderSchedule(
             template_version_id=version.id, template_folder_id=child.id, duration_days=4
         ),
+        TemplateFolderSchedule(
+            template_version_id=version.id, template_folder_id=sibling.id, duration_days=2
+        ),
         TemplateFolderDependency(
             template_version_id=version.id,
-            predecessor_folder_id=root.id,
-            successor_folder_id=child.id,
+            predecessor_folder_id=child.id,
+            successor_folder_id=sibling.id,
             lag_days=0,
         ),
     ])
@@ -126,7 +130,7 @@ def setup_data(db: Session) -> dict[str, object]:
     return {
         "admin": admin, "coordinator": coordinator, "member_user": member_user,
         "member": member, "project": project, "version": version,
-        "root_template": root, "child_template": child, "role": role,
+        "root_template": root, "child_template": child, "sibling_template": sibling, "role": role,
     }
 
 
@@ -135,24 +139,27 @@ def test_template_instantiation_copies_hierarchy_schedules_and_dependencies(
 ) -> None:
     project = instantiate_project_template(db, setup_data["project"].id)
     folders = db.scalars(select(ProjectFolder).where(ProjectFolder.project_id == project.id)).all()
-    assert len(folders) == 2
+    assert len(folders) == 3
     by_template = {item.template_folder_id: item for item in folders}
     root = by_template[setup_data["root_template"].id]
     child = by_template[setup_data["child_template"].id]
+    sibling = by_template[setup_data["sibling_template"].id]
     assert child.parent_folder_id == root.id
     schedules = {
         item.project_folder_id: item
         for item in db.scalars(select(FolderSchedule).where(FolderSchedule.project_id == project.id))
     }
     assert schedules[root.id].planned_start_date == date(2027, 1, 1)
-    assert schedules[root.id].planned_end_date == date(2027, 1, 10)
-    assert schedules[child.id].planned_start_date == date(2027, 1, 11)
-    assert schedules[child.id].planned_end_date == date(2027, 1, 14)
+    assert schedules[root.id].planned_end_date == date(2027, 1, 20)
+    assert schedules[child.id].planned_start_date == date(2027, 1, 1)
+    assert schedules[child.id].planned_end_date == date(2027, 1, 4)
+    assert schedules[sibling.id].planned_start_date == date(2027, 1, 5)
+    assert schedules[sibling.id].planned_end_date == date(2027, 1, 6)
     dependencies = db.scalars(
         select(ScheduleDependency).where(ScheduleDependency.project_id == project.id)
     ).all()
     assert len(dependencies) == 1
-    assert project.calculated_end_date == date(2027, 1, 14)
+    assert project.calculated_end_date == date(2027, 1, 20)
 
 
 def test_instantiation_rejects_missing_template_schedule(
@@ -192,6 +199,7 @@ def test_activation_requires_assignments_for_every_official_folder(
     instantiate_project_template(db, project.id)
     blockers = validate_project_activation(db, project.id)
     assert any("Child" in issue and "assignee" in issue for issue in blockers)
+    assert any("Sibling" in issue and "assignee" in issue for issue in blockers)
     with pytest.raises(ProjectSetupError, match="cannot be activated"):
         activate_project(db, project.id)
     assert project.status == "DRAFT"
@@ -209,13 +217,27 @@ def test_activation_succeeds_after_every_folder_has_direct_assignee_and_key_pers
             ProjectFolder.template_folder_id == setup_data["child_template"].id,
         )
     )
-    db.add(FolderAssignment(
-        project_id=project.id,
-        project_folder_id=child.id,
-        project_member_id=setup_data["member"].id,
-        status="ACTIVE",
-        is_key_person=True,
-    ))
+    db.add_all([
+        FolderAssignment(
+            project_id=project.id,
+            project_folder_id=child.id,
+            project_member_id=setup_data["member"].id,
+            status="ACTIVE",
+            is_key_person=True,
+        ),
+        FolderAssignment(
+            project_id=project.id,
+            project_folder_id=db.scalar(
+                select(ProjectFolder).where(
+                    ProjectFolder.project_id == project.id,
+                    ProjectFolder.template_folder_id == setup_data["sibling_template"].id,
+                )
+            ).id,
+            project_member_id=setup_data["member"].id,
+            status="ACTIVE",
+            is_key_person=True,
+        ),
+    ])
     db.flush()
     activated = activate_project(db, project.id)
     assert activated.status == "ACTIVE"
