@@ -285,4 +285,4 @@ def test_coordinator_can_add_direct_assignee_and_replace_key_person(api_data) ->
         select(FolderAssignment).where(FolderAssignment.project_folder_id == folder.id)
     ).all()
     assert sum(item.is_key_person for item in assignments) == 1
-    assert next(item for item in assignments if item.project_member_id == __import__("uuid").UUID(first_member.json()["id"])).is_key_person is False
+    assert next(item for item in assignments if item.project_member_id == uuid.UUID(first_member.json()["id"])).is_key_person is False

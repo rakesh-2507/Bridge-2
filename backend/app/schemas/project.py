@@ -1,7 +1,8 @@
 """Project API request and response schemas."""
 
 from datetime import date
-from pydantic import BaseModel, ConfigDict, Field
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class ProjectCreate(BaseModel):
@@ -11,6 +12,14 @@ class ProjectCreate(BaseModel):
     template_version_id: str
     start_date: date
     coordinator_user_id: str
+
+    @field_validator("project_code", "name")
+    @classmethod
+    def strip_required_text(cls, value: str) -> str:
+        normalized = value.strip()
+        if not normalized:
+            raise ValueError("Value cannot be blank")
+        return normalized
 
 
 class ProjectResponse(BaseModel):

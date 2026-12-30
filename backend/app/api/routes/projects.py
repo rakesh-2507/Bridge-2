@@ -1,6 +1,7 @@
 """Project creation, membership, work allocation, and activation endpoints."""
 
 import uuid
+
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
@@ -439,7 +440,7 @@ def assign_member_to_folder(
         project_member_id=member.id,
         assigned_by=user.id,
         status="ACTIVE",
-        is_key_person=has_assignee is None,
+        is_key_person=has_assignee is None and folder.folder_source == "TEMPLATE",
     )
     db.add(assignment)
     try:
@@ -512,6 +513,7 @@ def set_folder_key_person(
     ).all()
     for assignment in current:
         assignment.is_key_person = False
+    db.flush()
     selected.is_key_person = True
     try:
         db.commit()
