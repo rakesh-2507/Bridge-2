@@ -1731,6 +1731,9 @@ def test_only_exact_key_person_can_update_official_folder_progress(api_data) -> 
     assert role.status_code == 201, role.text
     activated = client.post(f"/api/v1/projects/{project_id}/activate", headers=coordinator_headers)
     assert activated.status_code == 200, activated.text
+    project_detail = client.get(f"/api/v1/projects/{project_id}", headers=admin_headers)
+    assert project_detail.status_code == 200, project_detail.text
+    assert project_detail.json()["progress_percentage"] == 0
     schedule = db.scalar(select(FolderSchedule).where(FolderSchedule.project_folder_id == folder.id))
     assert schedule is not None and schedule.baseline_duration_days == schedule.duration_days == 5
 
@@ -1748,6 +1751,9 @@ def test_only_exact_key_person_can_update_official_folder_progress(api_data) -> 
     assert updated.status_code == 200, updated.text
     assert updated.json()["percentage"] == 40
     assert updated.json()["note"] == "Initial work completed"
+    project_detail = client.get(f"/api/v1/projects/{project_id}", headers=admin_headers)
+    assert project_detail.status_code == 200, project_detail.text
+    assert project_detail.json()["progress_percentage"] == 40
     history = client.get(
         f"/api/v1/projects/{project_id}/folders/{folder.id}/progress-history",
         headers=member2_headers,
