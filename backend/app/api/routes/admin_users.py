@@ -452,12 +452,17 @@ def deactivate_user(
         member.left_at = now
         member.removal_reason = body.reason
 
-    for replacement in key_person_replacements.values():
-        replacement.is_key_person = True
     for assignment in folder_assignments:
         assignment.is_key_person = False
         assignment.status = "REVOKED"
         assignment.ended_at = now
+
+    # The partial unique index permits only one active Key Person per folder.
+    # Flush the departing assignments before promoting their replacements.
+    if key_person_replacements:
+        db.flush()
+        for replacement in key_person_replacements.values():
+            replacement.is_key_person = True
 
     if member_ids:
         role_assignments = db.scalars(select(ProjectRoleAssignment).where(
