@@ -291,6 +291,13 @@ def deactivate_user(
         ).where(UserSystemRole.user_id == replacement.id, SystemRole.code == "COORDINATOR"))
         if has_role is None:
             raise HTTPException(status_code=422, detail="Replacement user must have the COORDINATOR system role")
+        existing_coordinator = db.scalar(select(ProjectCoordinatorAssignment.id).where(
+            ProjectCoordinatorAssignment.project_id == assignment.project_id,
+            ProjectCoordinatorAssignment.coordinator_user_id == replacement.id,
+            ProjectCoordinatorAssignment.is_active.is_(True),
+        ))
+        if existing_coordinator is not None:
+            raise HTTPException(status_code=409, detail="Replacement user is already the active Coordinator for this project")
         replacements[assignment.project_id] = replacement
 
     user.is_active = False
