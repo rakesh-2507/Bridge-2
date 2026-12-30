@@ -1408,7 +1408,9 @@ def rename_document(
         db, project_id, document.folder_id, user
     )
     if project.status != "ACTIVE":
-        raise HTTPException(status_code=409, detail="Documents can only be renamed in active projects")
+        raise HTTPException(
+            status_code=409, detail="Documents can only be renamed in active projects"
+        )
     if document.original_uploader_id != user.id:
         raise HTTPException(status_code=404, detail="Document not found")
 
@@ -1454,7 +1456,9 @@ def soft_delete_document(
         db, project_id, document.folder_id, user
     )
     if project.status != "ACTIVE":
-        raise HTTPException(status_code=409, detail="Documents can only be deleted in active projects")
+        raise HTTPException(
+            status_code=409, detail="Documents can only be deleted in active projects"
+        )
     if document.original_uploader_id != user.id:
         raise HTTPException(status_code=404, detail="Document not found")
 

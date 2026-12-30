@@ -1173,7 +1173,9 @@ def test_project_member_uploads_valid_file_and_rejects_invalid_file_independentl
     ).count() == version_count_before_delete
     assert storage_path.read_bytes() == original_bytes
 
-    deleted_download = client.get(download_url, headers={"Authorization": f"Bearer {member_token}"})
+    deleted_download = client.get(
+        download_url, headers={"Authorization": f"Bearer {member_token}"}
+    )
     assert deleted_download.status_code == 404
     repeated_delete = client.request(
         "DELETE",
