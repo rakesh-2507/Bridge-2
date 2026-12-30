@@ -1282,6 +1282,19 @@ def test_project_member_uploads_valid_file_and_rejects_invalid_file_independentl
     assert document.deletion_reason is None
     assert document.original_uploader_id == data["member"].id
     assert storage_path.read_bytes() == original_bytes
+
+    # A purge pass must not select a document after Admin has restored it,
+    # even when the original deletion timestamp is now beyond retention.
+    from app.services.document_retention import purge_expired_document_bytes
+
+    restored_purge = purge_expired_document_bytes(
+        db,
+        LocalFileStorage(settings.private_storage_path),
+        now=deleted_at + timedelta(days=91),
+    )
+    assert restored_purge.eligible_versions == 0
+    assert storage_path.read_bytes() == original_bytes
+
     restore_audit = db.scalar(
         select(DocumentRestoreAudit).where(DocumentRestoreAudit.document_id == document.id)
     )
