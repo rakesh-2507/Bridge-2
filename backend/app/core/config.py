@@ -1,6 +1,7 @@
 from functools import lru_cache
 from pathlib import Path
 
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -30,6 +31,17 @@ class Settings(BaseSettings):
         env_file_encoding="utf-8",
         extra="ignore",
     )
+
+    @model_validator(mode="after")
+    def validate_auth_cookie_settings(self) -> "Settings":
+        same_site = self.refresh_cookie_samesite.lower()
+        if same_site not in {"lax", "strict", "none"}:
+            raise ValueError("REFRESH_COOKIE_SAMESITE must be lax, strict, or none")
+        if same_site == "none" and not self.refresh_cookie_secure:
+            raise ValueError("REFRESH_COOKIE_SECURE must be true when SameSite is none")
+        if self.app_env.lower() in {"production", "prod"} and not self.refresh_cookie_secure:
+            raise ValueError("REFRESH_COOKIE_SECURE must be true in production")
+        return self
 
     @property
     def cors_origin_list(self) -> list[str]:
