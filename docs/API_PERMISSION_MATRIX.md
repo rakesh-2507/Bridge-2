@@ -60,6 +60,8 @@ A system-role or permission dependency is only one layer. It is not a substitute
 | POST | /api/v1/projects/{project_id}/members | Assigned Coordinator | Add an existing active organization user with PROJECT_MEMBER system role |
 | POST | /api/v1/projects/{project_id}/role-assignments | Assigned Coordinator | Assign a template work role to an active project member during DRAFT setup |
 | POST | /api/v1/projects/{project_id}/folders/{folder_id}/assignments | Assigned Coordinator | Create a direct folder assignment; first assignee becomes Key Person |
+| POST | /api/v1/projects/{project_id}/folders | Active Project Member with direct or inherited access to the parent | Create a member-owned child folder in an ACTIVE project |
+| PATCH | /api/v1/projects/{project_id}/folders/{folder_id}/name | Original folder creator with current folder access | Rename own member-created folder in an ACTIVE project; official folders and another member's folders are forbidden |
 | PUT | /api/v1/projects/{project_id}/folders/{folder_id}/key-person | Assigned Coordinator | Select or replace the exact folder's active Key Person |
 | POST | /api/v1/projects/{project_id}/folders/{folder_id}/assignments/{assignment_id}/revoke | Assigned Coordinator | Revoke a direct assignment, preserve history, and replace a Key Person before revocation; official folders retain at least one active direct assignee |
 | POST | /api/v1/projects/{project_id}/activate | Assigned Coordinator | Validate setup and activate only when every official folder is ready |
