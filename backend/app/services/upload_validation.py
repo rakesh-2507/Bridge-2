@@ -86,6 +86,11 @@ def _validate_file(file: UploadCandidate, policy: UploadPolicy) -> FileValidatio
         return _failure(file.filename, "FILE_SIZE_EXCEEDED", "File exceeds the individual size limit")
     try:
         position = file.stream.tell()
+        file.stream.seek(0, 2)
+        actual_size = file.stream.tell()
+        file.stream.seek(position)
+        if actual_size != file.size_bytes:
+            return _failure(file.filename, "FILE_SIZE_MISMATCH", "Reported file size does not match its content")
         header = file.stream.read(8192)
         file.stream.seek(position)
     except (AttributeError, OSError):

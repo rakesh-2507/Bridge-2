@@ -12,6 +12,9 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+psycopg://bridge2:bridge2@localhost:5432/bridge2"
     cors_origins: str = "http://localhost:5173"
     private_storage_path: Path = Path("var/private-files")
+    max_upload_files_per_batch: int = 20
+    max_upload_file_bytes: int = 100 * 1024 * 1024
+    max_upload_batch_bytes: int = 500 * 1024 * 1024
 
     jwt_secret_key: str = ""
     jwt_algorithm: str = "HS256"
