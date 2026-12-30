@@ -297,7 +297,7 @@ def test_list_sessions_marks_current_session_and_hides_revoked(
 def test_revoke_session_only_allows_own_session(
     client: TestClient, admin_user: User, test_db: Session
 ) -> None:
-    first = _login(client)
+    first_access_token = _login(client)["access_token"]
     first_session = test_db.scalar(
         select(AuthSession).where(AuthSession.user_id == admin_user.id)
     )
@@ -311,7 +311,7 @@ def test_revoke_session_only_allows_own_session(
     assert revoked.status_code == 204
     assert client.get(
         "/api/v1/auth/me",
-        headers={"Authorization": f"Bearer {first['access_token']}"},
+        headers={"Authorization": f"Bearer {first_access_token}"},
     ).status_code == 401
     assert client.get("/api/v1/auth/me", headers=second_headers).status_code == 200
 
