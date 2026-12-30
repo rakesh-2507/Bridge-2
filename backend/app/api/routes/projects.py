@@ -1870,7 +1870,9 @@ def reject_folder_delay_request(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> FolderDelayRequestResponse:
-    _coordinator_project(db, project_id, user)
+    project = _coordinator_project(db, project_id, user)
+    if project.status != "ACTIVE":
+        raise HTTPException(status_code=409, detail="Delay requests can only be rejected in active projects")
     request = db.scalar(
         select(FolderDelayRequest)
         .where(
