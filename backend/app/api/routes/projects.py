@@ -1,9 +1,11 @@
 """Project creation, membership, work allocation, and activation endpoints."""
 
+import hashlib
 import uuid
 from datetime import UTC, datetime
+from pathlib import PurePath
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
 from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -11,7 +13,9 @@ from sqlalchemy.orm import Session
 from app.api.dependencies.authorization import require_system_roles
 from app.api.routes.auth import get_current_user
 from app.db.dependencies import get_db
+from app.core.config import settings
 from app.models.identity import SystemRole, User, UserSystemRole
+from app.models.document import Document, DocumentVersion
 from app.models.project import (
     FolderAssignment,
     Project,
@@ -41,6 +45,9 @@ from app.schemas.project import (
     ProjectRoleAssignmentCreate,
     ProjectRoleAssignmentResponse,
 )
+from app.services.storage import LocalFileStorage
+from app.services.upload_validation import UploadCandidate, UploadPolicy, validate_upload_batch
+
 from app.services.project_setup import (
     ProjectSetupError,
     activate_project,
@@ -1130,3 +1137,125 @@ def rename_member_folder(
         raise HTTPException(status_code=409, detail="Folder rename conflicts with another update") from None
     db.refresh(folder)
     return _folder_response(folder)
+
+
+@router.post(
+    "/{project_id}/folders/{folder_id}/documents",
+    status_code=status.HTTP_200_OK,
+)
+def upload_documents(
+    project_id: uuid.UUID,
+    folder_id: uuid.UUID,
+    files: list[UploadFile] = File(...),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, object]:
+    """Upload a batch into an accessible active-project folder; files remain quarantined."""
+    project, _member, folder = _member_folder_access(db, project_id, folder_id, user)
+    if project.status != "ACTIVE":
+        raise HTTPException(status_code=409, detail="Documents can only be uploaded to active projects")
+
+    candidates: list[UploadCandidate] = []
+    for upload in files:
+        try:
+            upload.file.seek(0, 2)
+            size_bytes = upload.file.tell()
+            upload.file.seek(0)
+        except OSError:
+            candidates.append(UploadCandidate(upload.filename or "", -1, upload.file))
+            continue
+        candidates.append(UploadCandidate(upload.filename or "", size_bytes, upload.file))
+
+    policy = UploadPolicy(
+        max_files=settings.max_upload_files_per_batch,
+        max_file_bytes=settings.max_upload_file_bytes,
+        max_batch_bytes=settings.max_upload_batch_bytes,
+    )
+    validation = validate_upload_batch(candidates, policy)
+    results: list[dict[str, object]] = []
+    storage = LocalFileStorage(settings.private_storage_path)
+
+    for upload, candidate, checked in zip(files, candidates, validation.files, strict=True):
+        if not checked.accepted:
+            results.append({
+                "filename": checked.filename,
+                "accepted": False,
+                "error_code": checked.error_code,
+                "message": checked.message,
+            })
+            continue
+
+        filename = PurePath(candidate.filename.replace("\\\\", "/")).name
+        if len(filename) > 255:
+            results.append({
+                "filename": candidate.filename,
+                "accepted": False,
+                "error_code": "FILENAME_TOO_LONG",
+                "message": "Filename must be 255 characters or fewer",
+            })
+            continue
+
+        digest = hashlib.sha256()
+        candidate.stream.seek(0)
+        while chunk := candidate.stream.read(1024 * 1024):
+            digest.update(chunk)
+        candidate.stream.seek(0)
+
+        storage_key: str | None = None
+        try:
+            storage_key = storage.store(candidate.stream)
+            document = Document(
+                project_id=project.id,
+                folder_id=folder.id,
+                original_uploader_id=user.id,
+                display_name=filename,
+                original_filename=filename,
+            )
+            db.add(document)
+            db.flush()
+            version = DocumentVersion(
+                document_id=document.id,
+                version_number=1,
+                uploaded_by=user.id,
+                original_filename=filename,
+                storage_key=storage_key,
+                detected_mime_type=checked.detected_mime_type or "application/octet-stream",
+                size_bytes=candidate.size_bytes,
+                sha256=digest.hexdigest(),
+                scan_status="PENDING_SCAN",
+                is_current=False,
+            )
+            db.add(version)
+            db.commit()
+            db.refresh(document)
+            db.refresh(version)
+            results.append({
+                "filename": filename,
+                "accepted": True,
+                "document_id": str(document.id),
+                "version_id": str(version.id),
+                "version_number": version.version_number,
+                "scan_status": version.scan_status,
+                "detected_mime_type": version.detected_mime_type,
+                "size_bytes": version.size_bytes,
+            })
+        except (IntegrityError, OSError) as exc:
+            db.rollback()
+            if storage_key is not None:
+                try:
+                    storage.delete(storage_key)
+                except OSError:
+                    pass
+            results.append({
+                "filename": filename,
+                "accepted": False,
+                "error_code": "UPLOAD_STORAGE_OR_DATABASE_FAILED",
+                "message": "This file could not be stored; retry this file",
+            })
+
+    return {
+        "project_id": str(project.id),
+        "folder_id": str(folder.id),
+        "accepted": all(item["accepted"] for item in results),
+        "files": results,
+    }
