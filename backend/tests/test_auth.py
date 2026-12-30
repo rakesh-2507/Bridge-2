@@ -3,12 +3,13 @@ from collections.abc import Generator
 import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
+from pydantic import ValidationError
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from app.api.dependencies.authorization import require_permissions, require_system_roles
-from app.core.config import settings
+from app.core.config import Settings, settings
 from app.core.security import hash_password
 from app.db.base import Base
 from app.db.dependencies import get_db
@@ -179,6 +180,48 @@ def test_change_password_revokes_existing_sessions(
     session = test_db.scalar(select(AuthSession).where(AuthSession.user_id == admin_user.id))
     assert session is not None and session.revoked_at is not None
 
+
+def test_login_unknown_account_has_same_generic_error(client: TestClient) -> None:
+    response = client.post(
+        "/api/v1/auth/login",
+        json={"email": "missing@example.test", "password": "Correct-Horse-Battery-42"},
+    )
+    assert response.status_code == 401
+    assert response.json()["detail"] == "Invalid or expired credentials"
+
+
+def test_change_password_rejects_reuse(client: TestClient, admin_user: User) -> None:
+    login_result = _login(client)
+    response = client.post(
+        "/api/v1/auth/change-password",
+        headers={"Authorization": "Bearer " + login_result["access_token"]},
+        json={"current_password": "Correct-Horse-Battery-42", "new_password": "Correct-Horse-Battery-42"},
+    )
+    assert response.status_code == 400
+    assert response.json()["detail"] == "New password must be different"
+
+
+def test_change_password_rejects_whitespace_only_password(client: TestClient) -> None:
+    response = client.post(
+        "/api/v1/auth/change-password",
+        json={"current_password": "current", "new_password": "            "},
+    )
+    assert response.status_code == 422
+
+
+def test_production_requires_secure_refresh_cookie() -> None:
+    with pytest.raises(ValidationError):
+        Settings(app_env="production", refresh_cookie_secure=False)
+
+
+def test_same_site_none_requires_secure_refresh_cookie() -> None:
+    with pytest.raises(ValidationError):
+        Settings(refresh_cookie_samesite="none", refresh_cookie_secure=False)
+
+
+def test_refresh_cookie_configuration_is_normalized() -> None:
+    configured = Settings(refresh_cookie_samesite="STRICT")
+    assert configured.refresh_cookie_samesite.lower() == "strict"
 
 def test_protected_endpoint_rejects_missing_or_invalid_token(client: TestClient) -> None:
     assert client.get("/api/v1/auth/me").status_code == 401
