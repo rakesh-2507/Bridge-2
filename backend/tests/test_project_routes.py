@@ -1016,7 +1016,7 @@ def test_project_member_uploads_valid_file_and_rejects_invalid_file_independentl
     folder.deleted_at = datetime.now(UTC)
     db.commit()
     for headers in (
-        member_headers,
+        {"Authorization": f"Bearer {member_token}"},
         coordinator_headers,
         {"Authorization": f"Bearer {admin_token}"},
     ):
