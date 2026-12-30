@@ -170,6 +170,18 @@ class DocumentDelete(BaseModel):
         return normalized
 
 
+class DocumentRestore(BaseModel):
+    reason: str = Field(min_length=5, max_length=1000)
+
+    @field_validator("reason")
+    @classmethod
+    def strip_reason(cls, value: str) -> str:
+        normalized = value.strip()
+        if len(normalized) < 5:
+            raise ValueError("Restore reason must contain at least five characters")
+        return normalized
+
+
 class ProjectFolderResponse(BaseModel):
     id: str
     project_id: str

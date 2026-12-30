@@ -3,7 +3,7 @@
 import hashlib
 import re
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import PurePath
 from typing import Annotated
 from urllib.parse import quote
@@ -18,7 +18,7 @@ from app.api.dependencies.authorization import require_system_roles
 from app.api.routes.auth import get_current_user
 from app.core.config import settings
 from app.db.dependencies import get_db
-from app.models.document import Document, DocumentVersion
+from app.models.document import Document, DocumentRestoreAudit, DocumentVersion
 from app.models.identity import SystemRole, User, UserSystemRole
 from app.models.project import (
     FolderAssignment,
@@ -34,6 +34,7 @@ from app.models.project import (
 from app.schemas.project import (
     DocumentDelete,
     DocumentRename,
+    DocumentRestore,
     FolderAssignmentCreate,
     FolderAssignmentResponse,
     FolderAssignmentRevoke,
@@ -1474,6 +1475,97 @@ def soft_delete_document(
         "id": str(document.id),
         "deleted": "true",
         "deleted_at": document.deleted_at.isoformat(),
+    }
+
+
+@router.post(
+    "/{project_id}/documents/{document_id}/restore",
+    status_code=status.HTTP_200_OK,
+    dependencies=[Depends(require_system_roles("ADMIN"))],
+)
+def restore_document(
+    project_id: uuid.UUID,
+    document_id: uuid.UUID,
+    body: DocumentRestore,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, str]:
+    """Restore an eligible soft-deleted document; Admin actions are audited."""
+    document = db.scalar(
+        select(Document)
+        .where(
+            Document.id == document_id,
+            Document.project_id == project_id,
+        )
+        .with_for_update()
+    )
+    if document is None or document.deleted_at is None:
+        raise HTTPException(status_code=404, detail="Deleted document not found")
+
+    now = datetime.now(UTC)
+    deleted_at = document.deleted_at
+    if deleted_at.tzinfo is None or deleted_at.utcoffset() is None:
+        deleted_at = deleted_at.replace(tzinfo=UTC)
+    if deleted_at > now or deleted_at < now - timedelta(days=90):
+        raise HTTPException(status_code=409, detail="Document is outside the 90-day restore period")
+
+    project = db.get(Project, project_id)
+    folder = db.get(ProjectFolder, document.folder_id)
+    if (
+        project is None
+        or project.status == "CANCELLED"
+        or folder is None
+        or folder.project_id != project.id
+        or folder.deleted_at is not None
+    ):
+        raise HTTPException(status_code=409, detail="The document's project or parent folder is no longer valid")
+
+    current_version = db.scalar(
+        select(DocumentVersion)
+        .where(
+            DocumentVersion.document_id == document.id,
+            DocumentVersion.is_current.is_(True),
+            DocumentVersion.scan_status == "CLEAN",
+            DocumentVersion.bytes_deleted_at.is_(None),
+        )
+        .with_for_update()
+    )
+    if current_version is None:
+        raise HTTPException(status_code=409, detail="A clean current document version is not available")
+
+    storage = LocalFileStorage(settings.private_storage_path)
+    try:
+        with storage.open(current_version.storage_key) as stream:
+            if not stream.read(1):
+                raise FileNotFoundError("Stored document is empty")
+    except (OSError, ValueError):
+        raise HTTPException(status_code=409, detail="Required document bytes are no longer available") from None
+
+    audit = DocumentRestoreAudit(
+        document_id=document.id,
+        project_id=project.id,
+        restored_by=user.id,
+        restored_at=now,
+        restore_reason=body.reason,
+        prior_deleted_at=deleted_at,
+        prior_deleted_by=document.deleted_by,
+        prior_deletion_reason=document.deletion_reason,
+    )
+    document.deleted_at = None
+    document.deleted_by = None
+    document.deletion_reason = None
+    db.add(audit)
+    try:
+        db.commit()
+    except SQLAlchemyError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Document could not be restored") from None
+
+    return {
+        "id": str(document.id),
+        "project_id": str(document.project_id),
+        "restored": "true",
+        "restored_at": now.isoformat(),
     }
 
 

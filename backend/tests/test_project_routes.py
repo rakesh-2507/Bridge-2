@@ -813,7 +813,7 @@ def test_project_member_uploads_valid_file_and_rejects_invalid_file_independentl
     client, db, data = api_data
     from app.core.config import settings
     from app.core.security import hash_password
-    from app.models.document import Document, DocumentVersion
+    from app.models.document import Document, DocumentRestoreAudit, DocumentVersion
     from app.models.project import ProjectFolder
     from app.services.storage import LocalFileStorage
 
@@ -1212,6 +1212,72 @@ def test_project_member_uploads_valid_file_and_rejects_invalid_file_independentl
         DocumentVersion.document_id == document.id
     ).count() == version_count_before_delete
     assert storage_path.read_bytes() == original_bytes
+
+
+    # Admin-only restore is available only within 90 days and requires live clean bytes.
+    deleted_at = document.deleted_at
+    if deleted_at.tzinfo is None:
+        deleted_at = deleted_at.replace(tzinfo=UTC)
+    document.deleted_at = deleted_at - timedelta(days=91)
+    db.commit()
+    expired_restore = client.post(
+        f"/api/v1/projects/{project_id}/documents/{document.id}/restore",
+        headers={"Authorization": f"Bearer {admin_token}"},
+        json={"reason": "Restore an expired document"},
+    )
+    assert expired_restore.status_code == 409
+    document.deleted_at = deleted_at
+    db.commit()
+
+    member_restore = client.post(
+        f"/api/v1/projects/{project_id}/documents/{document.id}/restore",
+        headers={"Authorization": f"Bearer {member_token}"},
+        json={"reason": "Member cannot restore"},
+    )
+    assert member_restore.status_code == 403
+    coordinator_restore = client.post(
+        f"/api/v1/projects/{project_id}/documents/{document.id}/restore",
+        headers=coordinator_headers,
+        json={"reason": "Coordinator cannot restore"},
+    )
+    assert coordinator_restore.status_code == 403
+
+    restored = client.post(
+        f"/api/v1/projects/{project_id}/documents/{document.id}/restore",
+        headers={"Authorization": f"Bearer {admin_token}"},
+        json={"reason": "Restore required project evidence"},
+    )
+    assert restored.status_code == 200, restored.text
+    assert restored.json()["restored"] == "true"
+    db.refresh(document)
+    assert document.deleted_at is None
+    assert document.deleted_by is None
+    assert document.deletion_reason is None
+    assert document.original_uploader_id == data["member"].id
+    assert storage_path.read_bytes() == original_bytes
+    restore_audit = db.scalar(
+        select(DocumentRestoreAudit).where(DocumentRestoreAudit.document_id == document.id)
+    )
+    assert restore_audit is not None
+    assert restore_audit.restored_by == data["admin"].id
+    assert restore_audit.restore_reason == "Restore required project evidence"
+    assert restore_audit.prior_deleted_by == data["member"].id
+    assert restore_audit.prior_deletion_reason == "No longer required by the project"
+    assert restore_audit.prior_deleted_at.replace(tzinfo=UTC) == deleted_at
+
+    # Restored content can be soft-deleted again by its original uploader.
+    deleted_again = client.request(
+        "DELETE",
+        f"/api/v1/projects/{project_id}/documents/{document.id}",
+        headers={"Authorization": f"Bearer {member_token}"},
+        json={"reason": "Evidence is no longer required"},
+    )
+    assert deleted_again.status_code == 200, deleted_again.text
+    db.refresh(document)
+    assert document.deleted_at is not None
+    assert db.query(DocumentRestoreAudit).filter(
+        DocumentRestoreAudit.document_id == document.id
+    ).count() == 1
 
     # Bytes remain available until the complete 90-day retention period expires.
     from app.models.document import DocumentVersion

@@ -124,3 +124,36 @@ class DocumentVersion(Base):
         Index("ix_document_versions_scan_status_created", "scan_status", "created_at"),
         Index("ix_document_versions_bytes_deleted", "bytes_deleted_at"),
     )
+
+
+class DocumentRestoreAudit(Base):
+    """Append-only record of an Admin restoring a soft-deleted document."""
+
+    __tablename__ = "document_restore_audits"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    document_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("documents.id", ondelete="RESTRICT"), nullable=False
+    )
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("projects.id", ondelete="RESTRICT"), nullable=False
+    )
+    restored_by: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="RESTRICT"), nullable=False
+    )
+    restored_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
+    restore_reason: Mapped[str] = mapped_column(Text, nullable=False)
+    prior_deleted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    prior_deleted_by: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="RESTRICT"), nullable=False
+    )
+    prior_deletion_reason: Mapped[str] = mapped_column(Text, nullable=False)
+
+    __table_args__ = (
+        CheckConstraint("length(trim(restore_reason)) > 0", name="ck_document_restore_reason_nonblank"),
+        CheckConstraint("length(trim(prior_deletion_reason)) > 0", name="ck_document_restore_prior_reason_nonblank"),
+        Index("ix_document_restore_audits_document_time", "document_id", "restored_at"),
+        Index("ix_document_restore_audits_project_time", "project_id", "restored_at"),
+    )
