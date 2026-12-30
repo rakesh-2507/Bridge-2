@@ -241,6 +241,67 @@ class ProjectCancellation(BaseModel):
         return normalized
 
 
+class FolderDelayRequestCreate(BaseModel):
+    explanation: str = Field(min_length=5, max_length=4000)
+
+    @field_validator("explanation")
+    @classmethod
+    def strip_explanation(cls, value: str) -> str:
+        normalized = value.strip()
+        if len(normalized) < 5:
+            raise ValueError("Delay explanation must contain at least five characters")
+        return normalized
+
+
+class FolderDelayRequestDecision(BaseModel):
+    revised_start_date: date
+    revised_end_date: date
+    decision_note: str | None = Field(default=None, max_length=2000)
+
+    @field_validator("decision_note")
+    @classmethod
+    def strip_decision_note(cls, value: str | None) -> str | None:
+        normalized = value.strip() if value is not None else None
+        return normalized or None
+
+    @field_validator("revised_end_date")
+    @classmethod
+    def validate_revised_end_date(cls, value: date, info) -> date:
+        start = info.data.get("revised_start_date")
+        if start is not None and value < start:
+            raise ValueError("Revised end date cannot precede revised start date")
+        return value
+
+
+class FolderDelayRequestReject(BaseModel):
+    decision_note: str = Field(min_length=5, max_length=2000)
+
+    @field_validator("decision_note")
+    @classmethod
+    def strip_decision_note(cls, value: str) -> str:
+        normalized = value.strip()
+        if len(normalized) < 5:
+            raise ValueError("Rejection note must contain at least five characters")
+        return normalized
+
+
+class FolderDelayRequestResponse(BaseModel):
+    id: UUID
+    project_id: UUID
+    project_folder_id: UUID
+    submitted_by: UUID
+    explanation: str
+    status: str
+    submitted_at: datetime
+    decided_by: UUID | None
+    decision_note: str | None
+    decided_at: datetime | None
+    revised_start_date: date | None
+    revised_end_date: date | None
+
+    model_config = ConfigDict(from_attributes=True)
+
+
 class ProjectLifecycleAuditResponse(BaseModel):
     id: str
     project_id: str
