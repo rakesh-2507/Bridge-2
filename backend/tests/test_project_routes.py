@@ -918,6 +918,54 @@ def test_project_member_uploads_valid_file_and_rejects_invalid_file_independentl
     assert versions[1].scan_status == "PENDING_SCAN"
     assert versions[1].is_current is False
 
+    # A CLEAN result promotes the version; failed scans remain quarantined.
+    from app.services.document_scanning import record_scan_result
+
+    record_scan_result(
+        db,
+        version.id,
+        scan_status="CLEAN",
+        scanner_identifier="test-scanner",
+        scanner_version="1.0",
+        scan_result_code="CLEAN",
+    )
+    db.commit()
+    db.refresh(version)
+    assert version.scan_status == "CLEAN"
+    assert version.is_current is True
+
+    second_version_id = uuid.UUID(revised_payload["version_id"])
+    record_scan_result(
+        db,
+        second_version_id,
+        scan_status="SCAN_FAILED",
+        scanner_identifier="test-scanner",
+        scanner_version="1.0",
+        scan_result_code="SCANNER_UNAVAILABLE",
+    )
+    db.commit()
+    db.refresh(version)
+    second_version = db.get(DocumentVersion, second_version_id)
+    assert version.is_current is True
+    assert second_version.scan_status == "SCAN_FAILED"
+    assert second_version.is_current is False
+
+    # A retry that returns CLEAN promotes the new version and demotes the old one.
+    record_scan_result(
+        db,
+        second_version_id,
+        scan_status="CLEAN",
+        scanner_identifier="test-scanner",
+        scanner_version="1.0",
+        scan_result_code="CLEAN",
+    )
+    db.commit()
+    db.refresh(version)
+    db.refresh(second_version)
+    assert version.is_current is False
+    assert second_version.scan_status == "CLEAN"
+    assert second_version.is_current is True
+
     # Unassigned organization users cannot upload into a project folder.
     data["outsider"].password_hash = hash_password("Api-Test-Password-42")
     db.commit()

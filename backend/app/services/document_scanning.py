@@ -1,0 +1,72 @@
+"""Provider-neutral document malware scan result transitions."""
+
+import uuid
+from datetime import UTC, datetime
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.models.document import Document, DocumentVersion
+
+
+_ALLOWED_SCAN_RESULTS = {"CLEAN", "INFECTED", "SCAN_FAILED"}
+_RETRYABLE_SCAN_STATES = {"PENDING_SCAN", "SCAN_FAILED"}
+
+
+def record_scan_result(
+    db: Session,
+    version_id: uuid.UUID,
+    *,
+    scan_status: str,
+    scanner_identifier: str,
+    scanner_version: str | None = None,
+    scan_result_code: str | None = None,
+) -> DocumentVersion:
+    """Apply a trusted scanner result; transaction commit belongs to the caller.
+
+    Only PENDING_SCAN and SCAN_FAILED versions may be processed. A CLEAN result
+    atomically promotes this version and demotes the document's previous current
+    version. INFECTED and SCAN_FAILED versions remain unavailable for download.
+    """
+    if scan_status not in _ALLOWED_SCAN_RESULTS:
+        raise ValueError("Unsupported document scan result")
+    if not scanner_identifier.strip():
+        raise ValueError("Scanner identifier is required")
+
+    row = db.execute(
+        select(DocumentVersion, Document)
+        .join(Document, Document.id == DocumentVersion.document_id)
+        .where(DocumentVersion.id == version_id)
+        .with_for_update()
+    ).one_or_none()
+    if row is None:
+        raise LookupError("Document version not found")
+
+    version, document = row
+    if version.scan_status not in _RETRYABLE_SCAN_STATES:
+        raise ValueError("Document version is not awaiting a scan or retry")
+
+    now = datetime.now(UTC)
+    version.scan_status = scan_status
+    version.scan_completed_at = now
+    version.scanner_identifier = scanner_identifier.strip()
+    version.scanner_version = scanner_version
+    version.scan_result_code = scan_result_code
+    version.detected_at = now if scan_status == "INFECTED" else None
+    version.is_current = False
+
+    if scan_status == "CLEAN":
+        current_versions = db.scalars(
+            select(DocumentVersion)
+            .where(
+                DocumentVersion.document_id == document.id,
+                DocumentVersion.is_current.is_(True),
+            )
+            .with_for_update()
+        ).all()
+        for current in current_versions:
+            current.is_current = False
+        version.is_current = True
+
+    db.flush()
+    return version
