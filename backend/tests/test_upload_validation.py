@@ -51,6 +51,25 @@ def test_rejects_generic_zip_renamed_as_docx() -> None:
     result = validate_upload_batch([candidate("letter.docx", zipped({"readme.txt": b"hi"}))])
     assert result.files[0].error_code == "CONTENT_TYPE_MISMATCH"
 
+def test_rejects_macro_enabled_office_package_renamed_as_docx() -> None:
+    content = zipped({
+        "[Content_Types].xml": b"<Types><Override ContentType='application/vnd.ms-word.document.macroEnabled.main+xml'/></Types>",
+        "word/document.xml": b"<document/>",
+        "word/vbaProject.bin": b"macro payload",
+    })
+    result = validate_upload_batch([candidate("letter.docx", content)])
+    assert result.files[0].error_code == "CONTENT_TYPE_MISMATCH"
+
+
+def test_rejects_office_package_with_macro_project_even_without_macro_content_type() -> None:
+    content = zipped({
+        "[Content_Types].xml": b"<Types/>",
+        "xl/workbook.xml": b"<workbook/>",
+        "xl/vbaProject.bin": b"macro payload",
+    })
+    result = validate_upload_batch([candidate("spreadsheet.xlsx", content)])
+    assert result.files[0].error_code == "CONTENT_TYPE_MISMATCH"
+
 
 def test_accepts_generic_zip_without_office_markers() -> None:
     result = validate_upload_batch([candidate("archive.zip", zipped({"readme.txt": b"hi"}))])

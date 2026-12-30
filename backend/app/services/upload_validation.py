@@ -130,20 +130,44 @@ def _detect_mime(extension: str, header: bytes, stream: BinaryIO) -> str | None:
             stream.seek(0)
             with zipfile.ZipFile(stream) as archive:
                 names = set(archive.namelist())
+                normalized_names = {
+                    name.replace("\\\\", "/").casefold() for name in names
+                }
+                office_types = {
+                    ".docx": ({"[Content_Types].xml", "word/document.xml"}, "application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
+                    ".xlsx": ({"[Content_Types].xml", "xl/workbook.xml"}, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
+                    ".pptx": ({"[Content_Types].xml", "ppt/presentation.xml"}, "application/vnd.openxmlformats-officedocument.presentationml.presentation"),
+                }
+                if extension in office_types:
+                    required, mime = office_types[extension]
+                    if not {name.casefold() for name in required} <= normalized_names:
+                        return None
+                    if any(
+                        name == "vbaproject.bin" or name.endswith("/vbaproject.bin")
+                        for name in normalized_names
+                    ):
+                        return None
+                    try:
+                        content_types_info = archive.getinfo("[Content_Types].xml")
+                    except KeyError:
+                        return None
+                    if content_types_info.file_size > 1024 * 1024:
+                        return None
+                    content_types = archive.read("[Content_Types].xml").lower()
+                    if b"macroenabled" in content_types or b"vbaproject" in content_types:
+                        return None
+                    return mime
+                office_markers = {
+                    "[content_types].xml",
+                    "word/document.xml",
+                    "xl/workbook.xml",
+                    "ppt/presentation.xml",
+                }
+                return "application/zip" if not normalized_names.intersection(office_markers) else None
         except (OSError, zipfile.BadZipFile, ValueError):
             return None
         finally:
             stream.seek(0)
-        office_types = {
-            ".docx": ({"[Content_Types].xml", "word/document.xml"}, "application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
-            ".xlsx": ({"[Content_Types].xml", "xl/workbook.xml"}, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
-            ".pptx": ({"[Content_Types].xml", "ppt/presentation.xml"}, "application/vnd.openxmlformats-officedocument.presentationml.presentation"),
-        }
-        if extension in office_types:
-            required, mime = office_types[extension]
-            return mime if required <= names else None
-        office_markers = {"[Content_Types].xml", "word/document.xml", "xl/workbook.xml", "ppt/presentation.xml"}
-        return "application/zip" if not names.intersection(office_markers) else None
     if extension in {".txt", ".csv"}:
         if b"\x00" in header:
             return None
