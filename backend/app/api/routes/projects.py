@@ -1312,7 +1312,7 @@ def upload_document_version(
             "message": checked.message,
         }
 
-    filename = PurePath(candidate.filename.replace("\\\\", "/")).name
+    filename = PurePath(candidate.filename.replace("\\", "/")).name
     if len(filename) > 255:
         return {
             "document_id": str(document.id),
