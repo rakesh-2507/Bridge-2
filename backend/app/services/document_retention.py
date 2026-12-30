@@ -46,15 +46,36 @@ def purge_expired_document_bytes(
         raise ValueError("Purge time must be timezone-aware")
     cutoff = purge_time - timedelta(days=retention_days)
 
-    versions = db.scalars(
-        select(DocumentVersion)
-        .join(Document, Document.id == DocumentVersion.document_id)
+    # Lock eligible documents before their versions. Restore uses the same
+    # Document -> DocumentVersion order; locking only versions here could let
+    # a concurrent restore clear deleted_at while this purge deletes its bytes.
+    document_ids = db.scalars(
+        select(Document.id)
         .where(
             Document.deleted_at.is_not(None),
             Document.deleted_at <= cutoff,
+        )
+        .order_by(Document.deleted_at, Document.id)
+        .with_for_update(skip_locked=True)
+    ).all()
+    if not document_ids:
+        return DocumentPurgeResult(
+            eligible_versions=0,
+            purged_versions=0,
+            failed_versions=0,
+        )
+
+    versions = db.scalars(
+        select(DocumentVersion)
+        .where(
+            DocumentVersion.document_id.in_(document_ids),
             DocumentVersion.bytes_deleted_at.is_(None),
         )
-        .order_by(Document.deleted_at, DocumentVersion.created_at, DocumentVersion.id)
+        .order_by(
+            DocumentVersion.document_id,
+            DocumentVersion.created_at,
+            DocumentVersion.id,
+        )
         .with_for_update(skip_locked=True)
     ).all()
 
