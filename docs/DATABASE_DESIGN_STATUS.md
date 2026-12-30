@@ -207,3 +207,14 @@ The requirements and initial design are sufficient to begin the application foun
 3. Template and project foundation, then folder assignments, scheduling and progress.
 4. Documents, local storage adapter, quarantine integration boundary and notifications.
 5. React application shell, authentication, role-aware navigation and feature screens wired to the API.
+
+
+## Implemented document metadata foundation
+
+The first document schema slice is implemented in migration `0005_documents`:
+- `documents` stores project/folder scope, original uploader ownership, display/original filename, and soft-delete metadata.
+- `document_versions` stores immutable version number, per-version uploader, opaque storage key, detected MIME type, byte size, SHA-256 digest, scan lifecycle metadata, and physical-byte cleanup timestamp.
+- A partial unique index permits at most one current version per document; a current version must have CLEAN scan status.
+- Every document is constrained to a folder in the same project. Historical uploader references are restrictive.
+- Version metadata supports PENDING_SCAN, CLEAN, INFECTED and SCAN_FAILED. Infected versions require a detection timestamp.
+- File bytes, upload APIs, scanner integration, download authorization, retention jobs and document audit events are not implemented by this schema migration; they remain separate implementation slices.
