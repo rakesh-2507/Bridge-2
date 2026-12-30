@@ -53,6 +53,9 @@ A system-role or permission dependency is only one layer. It is not a substitute
 | GET | /api/v1/projects/{project_id} | Admin, assigned Coordinator, active Project Member | Read a project only within caller visibility scope |
 | GET | /api/v1/projects/{project_id}/members | Assigned Coordinator | List active project members |
 | GET | /api/v1/projects/{project_id}/members/history | Assigned Coordinator | List current and historical project membership records |
+| POST | /api/v1/projects/{project_id}/members/me/leave | Active Project Member | Leave own project membership; revoke own assignments and preserve history; Key Persons must be replaced first |
+| PUT | /api/v1/projects/{project_id}/coordinator | Admin | Replace the active project Coordinator with an active organization Coordinator; preserve assignment history and require a reason |
+| GET | /api/v1/projects/{project_id}/coordinator/history | Admin | List current and historical Coordinator assignments |
 | POST | /api/v1/projects/{project_id}/members/{member_id}/remove | Assigned Coordinator | Remove a member with reason; revoke assignments and roles, requiring replacement Key Persons where needed |
 | POST | /api/v1/projects/{project_id}/members | Assigned Coordinator | Add an existing active organization user with PROJECT_MEMBER system role |
 | POST | /api/v1/projects/{project_id}/role-assignments | Assigned Coordinator | Assign a template work role to an active project member during DRAFT setup |

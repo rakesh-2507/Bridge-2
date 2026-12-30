@@ -27,7 +27,10 @@ from app.schemas.project import (
     FolderAssignmentCreate,
     FolderAssignmentResponse,
     ProjectCreate,
+    ProjectCoordinatorAssignmentResponse,
+    ProjectCoordinatorReplace,
     ProjectMemberCreate,
+    ProjectMemberLeaveResponse,
     ProjectMemberRemove,
     ProjectMemberResponse,
     ProjectResponse,
@@ -238,6 +241,188 @@ def get_project(
     if not coordinator_access and not member_access:
         raise HTTPException(status_code=404, detail="Project not found")
     return _project_response(db, project)
+
+
+@router.put(
+    "/{project_id}/coordinator",
+    response_model=ProjectCoordinatorAssignmentResponse,
+    dependencies=[Depends(require_system_roles("ADMIN"))],
+)
+def replace_project_coordinator(
+    project_id: uuid.UUID,
+    body: ProjectCoordinatorReplace,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> ProjectCoordinatorAssignmentResponse:
+    project = db.scalar(select(Project).where(Project.id == project_id).with_for_update())
+    if project is None:
+        raise HTTPException(status_code=404, detail="Project not found")
+    if project.status not in {"DRAFT", "ACTIVE", "ON_HOLD"}:
+        raise HTTPException(status_code=409, detail="Coordinator cannot be changed for a closed project")
+    try:
+        coordinator_id = uuid.UUID(body.coordinator_user_id)
+    except ValueError:
+        raise HTTPException(status_code=422, detail="Invalid Coordinator ID") from None
+    replacement_user = db.get(User, coordinator_id)
+    if (
+        replacement_user is None
+        or not replacement_user.is_active
+        or not _has_role(db, coordinator_id, "COORDINATOR")
+    ):
+        raise HTTPException(
+            status_code=422,
+            detail="Replacement must be an active organization user with the COORDINATOR role",
+        )
+    current = db.scalar(
+        select(ProjectCoordinatorAssignment).where(
+            ProjectCoordinatorAssignment.project_id == project.id,
+            ProjectCoordinatorAssignment.is_active.is_(True),
+        )
+    )
+    if current is None:
+        raise HTTPException(status_code=409, detail="Project has no active Coordinator assignment")
+    if current.coordinator_user_id == coordinator_id:
+        raise HTTPException(status_code=409, detail="Selected user is already the project Coordinator")
+
+    now = datetime.now(UTC)
+    current.is_active = False
+    current.ended_at = now
+    current.reason = body.reason
+    db.flush()
+    replacement = ProjectCoordinatorAssignment(
+        project_id=project.id,
+        coordinator_user_id=coordinator_id,
+        assigned_by=user.id,
+        is_active=True,
+    )
+    db.add(replacement)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Coordinator changed concurrently") from None
+    db.refresh(replacement)
+    return ProjectCoordinatorAssignmentResponse(
+        id=str(replacement.id),
+        project_id=str(replacement.project_id),
+        coordinator_user_id=str(replacement.coordinator_user_id),
+        assigned_by=str(replacement.assigned_by) if replacement.assigned_by else None,
+        assigned_at=replacement.assigned_at,
+        ended_at=replacement.ended_at,
+        reason=replacement.reason,
+        is_active=replacement.is_active,
+    )
+
+
+@router.get(
+    "/{project_id}/coordinator/history",
+    response_model=list[ProjectCoordinatorAssignmentResponse],
+    dependencies=[Depends(require_system_roles("ADMIN"))],
+)
+def list_project_coordinator_history(
+    project_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[ProjectCoordinatorAssignmentResponse]:
+    project = db.get(Project, project_id)
+    if project is None:
+        raise HTTPException(status_code=404, detail="Project not found")
+    assignments = db.scalars(
+        select(ProjectCoordinatorAssignment)
+        .where(ProjectCoordinatorAssignment.project_id == project.id)
+        .order_by(ProjectCoordinatorAssignment.assigned_at, ProjectCoordinatorAssignment.id)
+    ).all()
+    return [
+        ProjectCoordinatorAssignmentResponse(
+            id=str(item.id),
+            project_id=str(item.project_id),
+            coordinator_user_id=str(item.coordinator_user_id),
+            assigned_by=str(item.assigned_by) if item.assigned_by else None,
+            assigned_at=item.assigned_at,
+            ended_at=item.ended_at,
+            reason=item.reason,
+            is_active=item.is_active,
+        )
+        for item in assignments
+    ]
+
+
+@router.post(
+    "/{project_id}/members/me/leave",
+    response_model=ProjectMemberLeaveResponse,
+)
+def leave_project(
+    project_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> ProjectMemberLeaveResponse:
+    project = db.get(Project, project_id)
+    if project is None:
+        raise HTTPException(status_code=404, detail="Project not found")
+    if project.status not in {"DRAFT", "ACTIVE"}:
+        raise HTTPException(status_code=409, detail="Membership cannot be left in the current project state")
+    member = db.scalar(
+        select(ProjectMember).where(
+            ProjectMember.project_id == project.id,
+            ProjectMember.user_id == user.id,
+            ProjectMember.status == "ACTIVE",
+        )
+    )
+    if member is None:
+        raise HTTPException(status_code=404, detail="Active project membership not found")
+    key_person = db.scalar(
+        select(FolderAssignment.id).where(
+            FolderAssignment.project_id == project.id,
+            FolderAssignment.project_member_id == member.id,
+            FolderAssignment.status == "ACTIVE",
+            FolderAssignment.is_key_person.is_(True),
+        ).limit(1)
+    )
+    if key_person is not None:
+        raise HTTPException(
+            status_code=409,
+            detail="Ask the Coordinator to appoint a replacement Key Person before leaving",
+        )
+
+    now = datetime.now(UTC)
+    assignments = db.scalars(
+        select(FolderAssignment).where(
+            FolderAssignment.project_id == project.id,
+            FolderAssignment.project_member_id == member.id,
+            FolderAssignment.status == "ACTIVE",
+        )
+    ).all()
+    for assignment in assignments:
+        assignment.status = "REVOKED"
+        assignment.ended_at = now
+
+    role_assignments = db.scalars(
+        select(ProjectRoleAssignment).where(
+            ProjectRoleAssignment.project_id == project.id,
+            ProjectRoleAssignment.project_member_id == member.id,
+            ProjectRoleAssignment.status == "ACTIVE",
+        )
+    ).all()
+    for assignment in role_assignments:
+        assignment.status = "ENDED"
+        assignment.ended_at = now
+
+    member.status = "LEFT"
+    member.left_at = now
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Membership changed concurrently") from None
+    db.refresh(member)
+    return ProjectMemberLeaveResponse(
+        id=str(member.id),
+        project_id=str(member.project_id),
+        user_id=str(member.user_id),
+        status=member.status,
+        removal_reason=member.removal_reason,
+        left_at=member.left_at,
+    )
 
 
 @router.get("/{project_id}/members", response_model=list[ProjectMemberResponse])

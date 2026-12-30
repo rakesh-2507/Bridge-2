@@ -1,6 +1,6 @@
 """Project API request and response schemas."""
 
-from datetime import date
+from datetime import date, datetime
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -85,3 +85,32 @@ class FolderAssignmentResponse(BaseModel):
     project_member_id: str
     is_key_person: bool
     status: str
+
+
+
+class ProjectMemberLeaveResponse(ProjectMemberResponse):
+    left_at: datetime | None = None
+
+
+class ProjectCoordinatorReplace(BaseModel):
+    coordinator_user_id: str
+    reason: str = Field(min_length=5, max_length=1000)
+
+    @field_validator("reason")
+    @classmethod
+    def strip_reason(cls, value: str) -> str:
+        normalized = value.strip()
+        if len(normalized) < 5:
+            raise ValueError("Coordinator change reason must contain at least five characters")
+        return normalized
+
+
+class ProjectCoordinatorAssignmentResponse(BaseModel):
+    id: str
+    project_id: str
+    coordinator_user_id: str
+    assigned_by: str | None
+    assigned_at: datetime
+    ended_at: datetime | None
+    reason: str | None
+    is_active: bool

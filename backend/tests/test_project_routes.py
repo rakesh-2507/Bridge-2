@@ -43,6 +43,7 @@ def api_data() -> Generator[tuple[TestClient, Session, dict[str, object]], None,
     users = {
         "admin": User(full_name="Admin", email="api-admin@example.test", password_hash="x"),
         "coordinator": User(full_name="Coordinator", email="api-coord@example.test", password_hash="x"),
+        "coordinator2": User(full_name="Coordinator Two", email="api-coord2@example.test", password_hash="x"),
         "member": User(full_name="Member", email="api-member@example.test", password_hash="x"),
         "outsider": User(full_name="Outsider", email="api-outsider@example.test", password_hash="x"),
         "member2": User(full_name="Member Two", email="api-member2@example.test", password_hash="x"),
@@ -52,6 +53,7 @@ def api_data() -> Generator[tuple[TestClient, Session, dict[str, object]], None,
     for key, code in (
         ("admin", "ADMIN"),
         ("coordinator", "COORDINATOR"),
+        ("coordinator2", "COORDINATOR"),
         ("member", "PROJECT_MEMBER"),
         ("member2", "PROJECT_MEMBER"),
     ):
@@ -459,3 +461,180 @@ def test_cannot_remove_only_key_person_without_replacement(api_data) -> None:
         )
     )
     assert folder_assignment.status == "ACTIVE" and folder_assignment.is_key_person
+
+
+
+def test_project_member_can_leave_when_not_key_person_and_history_is_preserved(api_data) -> None:
+    client, db, data = api_data
+    from app.core.security import hash_password
+
+    for key in ("admin", "coordinator", "member", "member2"):
+        data[key].password_hash = hash_password("Api-Test-Password-42")
+    db.commit()
+    admin_token = client.post(
+        "/api/v1/auth/login",
+        json={"email": data["admin"].email, "password": "Api-Test-Password-42"},
+    ).json()["access_token"]
+    created = client.post(
+        "/api/v1/projects",
+        headers={"Authorization": f"Bearer {admin_token}"},
+        json={
+            "project_code": "API-007",
+            "name": "Member Leave Project",
+            "template_version_id": str(data["template_version"].id),
+            "start_date": "2027-07-01",
+            "coordinator_user_id": str(data["coordinator"].id),
+        },
+    )
+    assert created.status_code == 201, created.text
+    project_id = created.json()["id"]
+    coordinator_token = client.post(
+        "/api/v1/auth/login",
+        json={"email": data["coordinator"].email, "password": "Api-Test-Password-42"},
+    ).json()["access_token"]
+    coordinator_headers = {"Authorization": f"Bearer {coordinator_token}"}
+    first = client.post(
+        f"/api/v1/projects/{project_id}/members",
+        headers=coordinator_headers,
+        json={"user_id": str(data["member"].id)},
+    )
+    second = client.post(
+        f"/api/v1/projects/{project_id}/members",
+        headers=coordinator_headers,
+        json={"user_id": str(data["member2"].id)},
+    )
+    for item in (first, second):
+        assigned = client.post(
+            f"/api/v1/projects/{project_id}/role-assignments",
+            headers=coordinator_headers,
+            json={
+                "project_member_id": item.json()["id"],
+                "template_work_role_id": str(data["work_role"].id),
+            },
+        )
+        assert assigned.status_code == 201, assigned.text
+
+    member_token = client.post(
+        "/api/v1/auth/login",
+        json={"email": data["member2"].email, "password": "Api-Test-Password-42"},
+    ).json()["access_token"]
+    left = client.post(
+        f"/api/v1/projects/{project_id}/members/me/leave",
+        headers={"Authorization": f"Bearer {member_token}"},
+    )
+    assert left.status_code == 200, left.text
+    assert left.json()["status"] == "LEFT"
+    assert left.json()["left_at"] is not None
+
+    left_member_id = uuid.UUID(second.json()["id"])
+    assert db.get(ProjectMember, left_member_id).status == "LEFT"
+    role_assignment = db.scalar(
+        select(ProjectRoleAssignment).where(
+            ProjectRoleAssignment.project_member_id == left_member_id
+        )
+    )
+    folder_assignment = db.scalar(
+        select(FolderAssignment).where(FolderAssignment.project_member_id == left_member_id)
+    )
+    assert role_assignment.status == "ENDED"
+    assert folder_assignment.status == "REVOKED"
+    assert folder_assignment.is_key_person is False
+
+
+def test_project_member_key_person_cannot_leave_without_coordinator_replacement(api_data) -> None:
+    client, db, data = api_data
+    from app.core.security import hash_password
+
+    for key in ("admin", "coordinator", "member"):
+        data[key].password_hash = hash_password("Api-Test-Password-42")
+    db.commit()
+    admin_token = client.post(
+        "/api/v1/auth/login",
+        json={"email": data["admin"].email, "password": "Api-Test-Password-42"},
+    ).json()["access_token"]
+    created = client.post(
+        "/api/v1/projects",
+        headers={"Authorization": f"Bearer {admin_token}"},
+        json={
+            "project_code": "API-008",
+            "name": "Key Person Leave Protection",
+            "template_version_id": str(data["template_version"].id),
+            "start_date": "2027-08-01",
+            "coordinator_user_id": str(data["coordinator"].id),
+        },
+    )
+    project_id = created.json()["id"]
+    coordinator_token = client.post(
+        "/api/v1/auth/login",
+        json={"email": data["coordinator"].email, "password": "Api-Test-Password-42"},
+    ).json()["access_token"]
+    added = client.post(
+        f"/api/v1/projects/{project_id}/members",
+        headers={"Authorization": f"Bearer {coordinator_token}"},
+        json={"user_id": str(data["member"].id)},
+    )
+    member_token = client.post(
+        "/api/v1/auth/login",
+        json={"email": data["member"].email, "password": "Api-Test-Password-42"},
+    ).json()["access_token"]
+    blocked = client.post(
+        f"/api/v1/projects/{project_id}/members/me/leave",
+        headers={"Authorization": f"Bearer {member_token}"},
+    )
+    assert blocked.status_code == 409
+    assert db.get(ProjectMember, uuid.UUID(added.json()["id"])).status == "ACTIVE"
+
+
+def test_admin_replaces_project_coordinator_and_history_is_preserved(api_data) -> None:
+    client, db, data = api_data
+    from app.core.security import hash_password
+    from app.models.project import ProjectCoordinatorAssignment
+
+    for key in ("admin", "coordinator", "coordinator2"):
+        data[key].password_hash = hash_password("Api-Test-Password-42")
+    db.commit()
+    admin_token = client.post(
+        "/api/v1/auth/login",
+        json={"email": data["admin"].email, "password": "Api-Test-Password-42"},
+    ).json()["access_token"]
+    headers = {"Authorization": f"Bearer {admin_token}"}
+    created = client.post(
+        "/api/v1/projects",
+        headers=headers,
+        json={
+            "project_code": "API-009",
+            "name": "Coordinator Transfer Project",
+            "template_version_id": str(data["template_version"].id),
+            "start_date": "2027-09-01",
+            "coordinator_user_id": str(data["coordinator"].id),
+        },
+    )
+    assert created.status_code == 201, created.text
+    project_id = created.json()["id"]
+    changed = client.put(
+        f"/api/v1/projects/{project_id}/coordinator",
+        headers=headers,
+        json={
+            "coordinator_user_id": str(data["coordinator2"].id),
+            "reason": "Coordinator role transferred to another team lead",
+        },
+    )
+    assert changed.status_code == 200, changed.text
+    assert changed.json()["coordinator_user_id"] == str(data["coordinator2"].id)
+    assert changed.json()["is_active"] is True
+    assignments = db.scalars(
+        select(ProjectCoordinatorAssignment)
+        .where(ProjectCoordinatorAssignment.project_id == uuid.UUID(project_id))
+        .order_by(ProjectCoordinatorAssignment.assigned_at)
+    ).all()
+    assert len(assignments) == 2
+    assert assignments[0].is_active is False
+    assert assignments[0].ended_at is not None
+    assert assignments[0].reason == "Coordinator role transferred to another team lead"
+    assert assignments[1].is_active is True
+    history = client.get(
+        f"/api/v1/projects/{project_id}/coordinator/history",
+        headers=headers,
+    )
+    assert history.status_code == 200
+    assert len(history.json()) == 2
