@@ -1554,9 +1554,37 @@ def test_admin_can_manage_project_lifecycle(api_data) -> None:
     held = client.post(f"/api/v1/projects/{project_id}/hold", headers=headers)
     assert held.status_code == 200, held.text
     assert held.json()["status"] == "ON_HOLD"
+
+    # Simulate a four-day hold and verify every official schedule retains its
+    # duration and relative offsets when the project resumes.
+    schedules = db.scalars(
+        select(FolderSchedule)
+        .where(FolderSchedule.project_id == uuid.UUID(project_id))
+        .order_by(FolderSchedule.project_folder_id)
+    ).all()
+    original_dates = {
+        item.project_folder_id: (item.planned_start_date, item.planned_end_date)
+        for item in schedules
+    }
+    simulated_resume_date = datetime.now(UTC).date()
+    for item in schedules:
+        item.paused_at = datetime.combine(
+            simulated_resume_date - timedelta(days=4),
+            datetime.min.time(),
+            tzinfo=UTC,
+        )
+    db.commit()
+
     resumed = client.post(f"/api/v1/projects/{project_id}/resume", headers=headers)
     assert resumed.status_code == 200, resumed.text
     assert resumed.json()["status"] == "ACTIVE"
+    for item in schedules:
+        db.refresh(item)
+        original_start, original_end = original_dates[item.project_folder_id]
+        assert item.planned_start_date == original_start + timedelta(days=4)
+        assert item.planned_end_date == original_end + timedelta(days=4)
+        assert item.paused_at is None
+        assert item.paused_remaining_days is None
 
     history = client.get(f"/api/v1/projects/{project_id}/lifecycle-history", headers=headers)
     assert history.status_code == 200, history.text
