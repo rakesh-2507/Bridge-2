@@ -1481,5 +1481,36 @@ def test_admin_can_manage_project_lifecycle(api_data) -> None:
     )
     assert created.status_code == 201, created.text
     project_id = created.json()["id"]
+    assert client.post(f"/api/v1/projects/{project_id}/hold", headers=headers).status_code == 409
+
+    coordinator_token = client.post(
+        "/api/v1/auth/login",
+        json={"email": data["coordinator"].email, "password": "Api-Test-Password-42"},
+    ).json()["access_token"]
+    coordinator_headers = {"Authorization": f"Bearer {coordinator_token}"}
+    member = client.post(
+        f"/api/v1/projects/{project_id}/members",
+        headers=coordinator_headers,
+        json={"user_id": str(data["member"].id)},
+    )
+    assert member.status_code == 201, member.text
+    role = client.post(
+        f"/api/v1/projects/{project_id}/role-assignments",
+        headers=coordinator_headers,
+        json={
+            "project_member_id": member.json()["id"],
+            "template_work_role_id": str(data["work_role"].id),
+        },
+    )
+    assert role.status_code == 201, role.text
+    activated = client.post(
+        f"/api/v1/projects/{project_id}/activate", headers=coordinator_headers
+    )
+    assert activated.status_code == 200, activated.text
+
     held = client.post(f"/api/v1/projects/{project_id}/hold", headers=headers)
-    assert held.status_code == 409  # Draft projects cannot be held.
+    assert held.status_code == 200, held.text
+    assert held.json()["status"] == "ON_HOLD"
+    resumed = client.post(f"/api/v1/projects/{project_id}/resume", headers=headers)
+    assert resumed.status_code == 200, resumed.text
+    assert resumed.json()["status"] == "ACTIVE"

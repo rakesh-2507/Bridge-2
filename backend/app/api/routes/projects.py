@@ -1147,7 +1147,7 @@ def resume_project(
         .with_for_update()
     ).all()
     if not schedules or any(
-        item.schedule_state != "PAUSED" or item.paused_remaining_days is None
+        item.schedule_state != "PAUSED" or item.paused_remaining_days is None or item.paused_at is None
         for item in schedules
     ):
         raise HTTPException(status_code=409, detail="Project has an inconsistent paused schedule")
