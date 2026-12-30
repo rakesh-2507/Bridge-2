@@ -46,19 +46,35 @@ def record_scan_result(
         raise ValueError("Document version is not awaiting a scan or retry")
 
     now = datetime.now(UTC)
+    promote_to_current = False
     if scan_status == "CLEAN":
-        # Demote the previous current version in SQL before promoting this one.
-        # The partial unique index is immediate in SQLite and PostgreSQL, so
-        # relying on ORM flush ordering can violate it during a version swap.
-        db.execute(
-            update(DocumentVersion)
+        # The joined row lock above serializes scan completion per document.
+        # A delayed scan of an older version must never replace a newer clean
+        # version that has already become current.
+        current_version = db.scalar(
+            select(DocumentVersion)
             .where(
                 DocumentVersion.document_id == document.id,
                 DocumentVersion.is_current.is_(True),
             )
-            .values(is_current=False)
+            .with_for_update()
         )
-        db.flush()
+        promote_to_current = (
+            current_version is None
+            or version.version_number > current_version.version_number
+        )
+        if promote_to_current:
+            # Demote in SQL before promotion because the partial unique index
+            # is immediate in SQLite and PostgreSQL.
+            db.execute(
+                update(DocumentVersion)
+                .where(
+                    DocumentVersion.document_id == document.id,
+                    DocumentVersion.is_current.is_(True),
+                )
+                .values(is_current=False)
+            )
+            db.flush()
 
     version.scan_status = scan_status
     version.scan_completed_at = now
@@ -66,7 +82,7 @@ def record_scan_result(
     version.scanner_version = scanner_version
     version.scan_result_code = scan_result_code
     version.detected_at = now if scan_status == "INFECTED" else None
-    version.is_current = scan_status == "CLEAN"
+    version.is_current = scan_status == "CLEAN" and promote_to_current
 
     db.flush()
     return version
