@@ -1699,7 +1699,7 @@ def list_project_delay_requests(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> list[FolderDelayRequestResponse]:
-    _lifecycle_project(db, project_id, user)
+    _coordinator_project(db, project_id, user)
     return db.scalars(
         select(FolderDelayRequest)
         .where(FolderDelayRequest.project_id == project_id)
@@ -1719,7 +1719,7 @@ def approve_folder_delay_request(
     db: Session = Depends(get_db),
 ) -> FolderDelayRequestResponse:
     """Approve a delay, revise its dates, and propagate Finish-to-Start schedule constraints."""
-    project = _lifecycle_project(db, project_id, user)
+    project = _coordinator_project(db, project_id, user)
     if project.status != "ACTIVE":
         raise HTTPException(status_code=409, detail="Delay requests can only be approved in active projects")
     request = db.scalar(
@@ -1870,7 +1870,7 @@ def reject_folder_delay_request(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> FolderDelayRequestResponse:
-    _lifecycle_project(db, project_id, user)
+    _coordinator_project(db, project_id, user)
     request = db.scalar(
         select(FolderDelayRequest)
         .where(
