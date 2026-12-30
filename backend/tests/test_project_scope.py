@@ -154,3 +154,80 @@ def test_removed_membership_loses_project_and_folder_access(db: Session, project
     with pytest.raises(HTTPException) as error:
         require_folder_access(str(data["root"].id))(user=data["member_user"], db=db)
     assert error.value.status_code == 404
+
+
+
+def test_nested_parent_assignment_grants_browse_to_all_descendants(db: Session, project_data: dict[str, object]) -> None:
+    data = project_data
+    grandchild = ProjectFolder(
+        project_id=data["project"].id,
+        template_version_id=data["root"].template_version_id,
+        parent_folder_id=data["child"].id,
+        name="Grandchild",
+        folder_source="MEMBER_CREATED",
+    )
+    db.add(grandchild)
+    db.commit()
+    assert require_folder_access(str(grandchild.id))(
+        user=data["member_user"], db=db
+    ).id == grandchild.id
+
+
+def test_direct_child_assignment_does_not_grant_parent_or_sibling_access(
+    db: Session, project_data: dict[str, object]
+) -> None:
+    data = project_data
+    root_assignment = db.query(FolderAssignment).filter_by(
+        project_folder_id=data["root"].id
+    ).one()
+    root_assignment.status = "REVOKED"
+    root_assignment.ended_at = datetime.now(UTC)
+    root_assignment.is_key_person = False
+    db.add(FolderAssignment(
+        project_id=data["project"].id,
+        project_folder_id=data["child"].id,
+        project_member_id=data["member"].id,
+        status="ACTIVE",
+        is_key_person=False,
+    ))
+    db.commit()
+    assert require_folder_access(str(data["child"].id))(
+        user=data["member_user"], db=db
+    ).id == data["child"].id
+    for folder in (data["root"], data["sibling"]):
+        with pytest.raises(HTTPException) as error:
+            require_folder_access(str(folder.id))(user=data["member_user"], db=db)
+        assert error.value.status_code == 404
+
+
+def test_revoked_parent_assignment_removes_inherited_descendant_access(
+    db: Session, project_data: dict[str, object]
+) -> None:
+    data = project_data
+    assignment = db.query(FolderAssignment).filter_by(
+        project_folder_id=data["root"].id
+    ).one()
+    assignment.status = "REVOKED"
+    assignment.ended_at = datetime.now(UTC)
+    assignment.is_key_person = False
+    db.commit()
+    for folder in (data["root"], data["child"]):
+        with pytest.raises(HTTPException) as error:
+            require_folder_access(str(folder.id))(user=data["member_user"], db=db)
+        assert error.value.status_code == 404
+
+
+def test_revoked_key_person_assignment_cannot_update_progress(
+    db: Session, project_data: dict[str, object]
+) -> None:
+    data = project_data
+    assignment = db.query(FolderAssignment).filter_by(
+        project_folder_id=data["root"].id
+    ).one()
+    assignment.status = "REVOKED"
+    assignment.ended_at = datetime.now(UTC)
+    assignment.is_key_person = False
+    db.commit()
+    with pytest.raises(HTTPException) as error:
+        require_exact_key_person(str(data["root"].id))(user=data["member_user"], db=db)
+    assert error.value.status_code == 403
