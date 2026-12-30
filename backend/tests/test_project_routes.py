@@ -1258,15 +1258,21 @@ def test_project_member_uploads_valid_file_and_rejects_invalid_file_independentl
         )
     assert missing_bytes_restore.status_code == 409
 
-    # Existing but corrupted bytes must not be restored as valid content.
-    storage_path.write_bytes(bytes([original_bytes[0] ^ 1]) + original_bytes[1:])
+    # Corruption of the current CLEAN version must block document restoration.
+    current_storage_path = (
+        settings.private_storage_path
+        / second_version.storage_key[:2]
+        / second_version.storage_key
+    )
+    current_bytes = current_storage_path.read_bytes()
+    current_storage_path.write_bytes(bytes([current_bytes[0] ^ 1]) + current_bytes[1:])
     corrupted_bytes_restore = client.post(
         f"/api/v1/projects/{project_id}/documents/{document.id}/restore",
         headers={"Authorization": f"Bearer {admin_token}"},
         json={"reason": "Restore with corrupted bytes"},
     )
     assert corrupted_bytes_restore.status_code == 409
-    storage_path.write_bytes(original_bytes)
+    current_storage_path.write_bytes(current_bytes)
 
     member_restore = client.post(
         f"/api/v1/projects/{project_id}/documents/{document.id}/restore",
