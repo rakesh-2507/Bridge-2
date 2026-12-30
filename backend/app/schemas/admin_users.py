@@ -87,6 +87,7 @@ class AdminSystemRoleResponse(BaseModel):
 class AdminUserLifecycleRequest(BaseModel):
     reason: str = Field(min_length=1, max_length=2000)
     coordinator_replacements: dict[str, str] = Field(default_factory=dict)
+    key_person_replacements: dict[str, str] = Field(default_factory=dict)
 
     @field_validator("reason")
     @classmethod

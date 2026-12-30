@@ -23,6 +23,7 @@ from app.models.identity import (
 from app.models.project import (
     FolderAssignment,
     ProjectCoordinatorAssignment,
+    ProjectFolder,
     ProjectMember,
     ProjectRoleAssignment,
 )
@@ -311,29 +312,115 @@ def deactivate_user(
             raise HTTPException(status_code=409, detail="Replacement user is already the active Coordinator for this project")
         replacements[assignment.project_id] = replacement
 
-    user.is_active = False
-    db.execute(update(AuthSession).where(
-        AuthSession.user_id == user.id, AuthSession.revoked_at.is_(None)
-    ).values(revoked_at=now))
     members = db.scalars(select(ProjectMember).where(
         ProjectMember.user_id == user.id, ProjectMember.status == "ACTIVE"
     ).with_for_update()).all()
     member_ids = [member.id for member in members]
+
+    folder_assignments: list[FolderAssignment] = []
+    role_assignments: list[ProjectRoleAssignment] = []
+    key_person_replacements: dict[uuid.UUID, FolderAssignment] = {}
+    if member_ids:
+        folder_assignments = db.scalars(select(FolderAssignment).where(
+            FolderAssignment.project_member_id.in_(member_ids), FolderAssignment.status == "ACTIVE"
+        ).with_for_update()).all()
+        impacted_key_person_assignments = [
+            assignment for assignment in folder_assignments if assignment.is_key_person
+        ]
+        impacted_folder_ids = {assignment.project_folder_id for assignment in folder_assignments}
+        folder_by_id = {
+            folder.id: folder
+            for folder in db.scalars(select(ProjectFolder).where(
+                ProjectFolder.id.in_(impacted_folder_ids)
+            )).all()
+        }
+
+        active_survivor_assignments = db.scalars(
+            select(FolderAssignment)
+            .join(ProjectMember, ProjectMember.id == FolderAssignment.project_member_id)
+            .join(User, User.id == ProjectMember.user_id)
+            .where(
+                FolderAssignment.project_folder_id.in_(impacted_folder_ids),
+                FolderAssignment.status == "ACTIVE",
+                FolderAssignment.project_member_id.not_in(member_ids),
+                ProjectMember.status == "ACTIVE",
+                User.is_active.is_(True),
+            )
+            .with_for_update()
+        ).all() if impacted_folder_ids else []
+        survivors_by_folder: dict[uuid.UUID, list[FolderAssignment]] = {}
+        for assignment in active_survivor_assignments:
+            survivors_by_folder.setdefault(assignment.project_folder_id, []).append(assignment)
+
+        for folder_id in impacted_folder_ids:
+            folder = folder_by_id.get(folder_id)
+            survivors = survivors_by_folder.get(folder_id, [])
+            if folder is not None and folder.folder_source == "TEMPLATE" and not survivors:
+                raise HTTPException(
+                    status_code=409,
+                    detail={
+                        "message": "User cannot be deactivated until every affected official folder has another active direct assignee",
+                        "folder_id": str(folder_id),
+                    },
+                )
+
+        required_key_person_folder_ids = {
+            assignment.project_folder_id for assignment in impacted_key_person_assignments
+        }
+        for folder_id in required_key_person_folder_ids:
+            raw_member_id = body.key_person_replacements.get(str(folder_id))
+            if raw_member_id is None:
+                raise HTTPException(
+                    status_code=409,
+                    detail={
+                        "message": "A replacement Key Person is required for every affected folder",
+                        "folder_id": str(folder_id),
+                    },
+                )
+            try:
+                replacement_member_id = uuid.UUID(raw_member_id)
+            except ValueError:
+                raise HTTPException(status_code=422, detail="Invalid replacement Key Person member ID") from None
+            replacement = next(
+                (
+                    item for item in survivors_by_folder.get(folder_id, [])
+                    if item.project_member_id == replacement_member_id
+                    and not item.is_key_person
+                ),
+                None,
+            )
+            if replacement is None:
+                raise HTTPException(
+                    status_code=422,
+                    detail="Replacement Key Person must be another active direct assignee of the same folder",
+                )
+            key_person_replacements[folder_id] = replacement
+
+        if set(body.key_person_replacements) != {
+            str(folder_id) for folder_id in required_key_person_folder_ids
+        }:
+            raise HTTPException(
+                status_code=422,
+                detail="Key Person replacements must be supplied only for affected folders requiring replacement",
+            )
+
+    user.is_active = False
+    db.execute(update(AuthSession).where(
+        AuthSession.user_id == user.id, AuthSession.revoked_at.is_(None)
+    ).values(revoked_at=now))
     for member in members:
         member.status = "REMOVED"
         member.left_at = now
         member.removal_reason = body.reason
 
-    folder_assignments = []
-    role_assignments = []
+    for replacement in key_person_replacements.values():
+        replacement.is_key_person = True
+    for assignment in folder_assignments:
+        assignment.is_key_person = False
+        assignment.status = "REVOKED"
+        assignment.ended_at = now
+
     if member_ids:
-        folder_assignments = db.scalars(select(FolderAssignment).where(
-            FolderAssignment.project_member_id.in_(member_ids), FolderAssignment.status == "ACTIVE"
-        ).with_for_update()).all()
-        for assignment in folder_assignments:
-            assignment.is_key_person = False
-            assignment.status = "REVOKED"
-            assignment.ended_at = now
         role_assignments = db.scalars(select(ProjectRoleAssignment).where(
             ProjectRoleAssignment.project_member_id.in_(member_ids), ProjectRoleAssignment.status == "ACTIVE"
         ).with_for_update()).all()
