@@ -1000,6 +1000,10 @@ def test_project_member_uploads_valid_file_and_rejects_invalid_file_independentl
 
     coordinator_download = client.get(download_url, headers=coordinator_headers)
     assert coordinator_download.status_code == 200, coordinator_download.text
+    admin_download = client.get(
+        download_url, headers={"Authorization": f"Bearer {admin_token}"}
+    )
+    assert admin_download.status_code == 200, admin_download.text
 
     # An infected version is never downloadable and does not replace the CLEAN current version.
     infected_upload = client.post(
@@ -1038,7 +1042,9 @@ def test_project_member_uploads_valid_file_and_rejects_invalid_file_independentl
         files=[("files", ("outsider.pdf", b"%PDF-1.7\\ncontent", "application/pdf"))],
     )
     assert denied.status_code == 404
-    denied_download = client.get(download_url, headers={"Authorization": f"Bearer {outsider_token}"})
+    denied_download = client.get(
+        download_url, headers={"Authorization": f"Bearer {outsider_token}"}
+    )
     assert denied_download.status_code == 404
     denied_version = client.post(
         f"/api/v1/projects/{project_id}/documents/{document.id}/versions",
