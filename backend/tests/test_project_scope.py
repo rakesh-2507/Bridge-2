@@ -8,14 +8,22 @@ from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from app.api.dependencies.project_scope import (
-    require_exact_key_person, require_folder_access,
-    require_project_coordinator, require_project_member,
+    require_exact_key_person,
+    require_folder_access,
+    require_project_coordinator,
+    require_project_member,
 )
 from app.db.base import Base
 from app.models.identity import SystemRole, User, UserSystemRole
 from app.models.project import (
-    FolderAssignment, Project, ProjectCoordinatorAssignment, ProjectFolder,
-    ProjectMember, ProjectTemplate, TemplateFolder, TemplateVersion,
+    FolderAssignment,
+    Project,
+    ProjectCoordinatorAssignment,
+    ProjectFolder,
+    ProjectMember,
+    ProjectTemplate,
+    TemplateFolder,
+    TemplateVersion,
 )
 
 
@@ -130,6 +138,9 @@ def test_key_person_authority_is_exact_folder_and_direct(db: Session, project_da
     with pytest.raises(HTTPException) as error:
         require_exact_key_person(str(data["root"].id))(user=data["outsider"], db=db)
     assert error.value.status_code == 403
+    with pytest.raises(HTTPException) as error:
+        require_exact_key_person(str(data["root"].id))(user=data["coordinator"], db=db)
+    assert error.value.status_code == 404
 
 
 def test_removed_membership_loses_project_and_folder_access(db: Session, project_data: dict[str, object]) -> None:
