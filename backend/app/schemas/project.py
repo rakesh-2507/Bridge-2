@@ -45,6 +45,20 @@ class ProjectMemberResponse(BaseModel):
     project_id: str
     user_id: str
     status: str
+    removal_reason: str | None = None
+
+
+class ProjectMemberRemove(BaseModel):
+    reason: str = Field(min_length=5, max_length=1000)
+    key_person_replacements: dict[str, str] = Field(default_factory=dict)
+
+    @field_validator("reason")
+    @classmethod
+    def strip_reason(cls, value: str) -> str:
+        normalized = value.strip()
+        if len(normalized) < 5:
+            raise ValueError("Removal reason must contain at least five characters")
+        return normalized
 
 
 class ProjectRoleAssignmentCreate(BaseModel):

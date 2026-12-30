@@ -17,6 +17,8 @@ from app.models.identity import SystemRole, User, UserSystemRole
 from app.models.project import (
     FolderAssignment,
     ProjectFolder,
+    ProjectMember,
+    ProjectRoleAssignment,
     ProjectTemplate,
     TemplateFolder,
     TemplateFolderRoleRequirement,
@@ -286,3 +288,173 @@ def test_coordinator_can_add_direct_assignee_and_replace_key_person(api_data) ->
     ).all()
     assert sum(item.is_key_person for item in assignments) == 1
     assert next(item for item in assignments if item.project_member_id == uuid.UUID(first_member.json()["id"])).is_key_person is False
+
+
+
+def test_coordinator_removes_member_replaces_key_person_and_allows_rejoin(api_data) -> None:
+    client, db, data = api_data
+    from app.core.security import hash_password
+
+    for key in ("admin", "coordinator", "member", "member2"):
+        data[key].password_hash = hash_password("Api-Test-Password-42")
+    db.commit()
+    admin_token = client.post(
+        "/api/v1/auth/login",
+        json={"email": data["admin"].email, "password": "Api-Test-Password-42"},
+    ).json()["access_token"]
+    created = client.post(
+        "/api/v1/projects",
+        headers={"Authorization": f"Bearer {admin_token}"},
+        json={
+            "project_code": "API-005",
+            "name": "Member Removal Project",
+            "template_version_id": str(data["template_version"].id),
+            "start_date": "2027-05-01",
+            "coordinator_user_id": str(data["coordinator"].id),
+        },
+    )
+    assert created.status_code == 201, created.text
+    project_id = created.json()["id"]
+    coordinator_token = client.post(
+        "/api/v1/auth/login",
+        json={"email": data["coordinator"].email, "password": "Api-Test-Password-42"},
+    ).json()["access_token"]
+    headers = {"Authorization": f"Bearer {coordinator_token}"}
+    first = client.post(
+        f"/api/v1/projects/{project_id}/members",
+        headers=headers,
+        json={"user_id": str(data["member"].id)},
+    )
+    second = client.post(
+        f"/api/v1/projects/{project_id}/members",
+        headers=headers,
+        json={"user_id": str(data["member2"].id)},
+    )
+    assert first.status_code == second.status_code == 201
+    role = client.post(
+        f"/api/v1/projects/{project_id}/role-assignments",
+        headers=headers,
+        json={
+            "project_member_id": first.json()["id"],
+            "template_work_role_id": str(data["work_role"].id),
+        },
+    )
+    assert role.status_code == 201, role.text
+    folder = db.scalar(
+        select(ProjectFolder).where(ProjectFolder.project_id == uuid.UUID(project_id))
+    )
+    direct = client.post(
+        f"/api/v1/projects/{project_id}/folders/{folder.id}/assignments",
+        headers=headers,
+        json={"project_member_id": second.json()["id"]},
+    )
+    assert direct.status_code == 201, direct.text
+    removed = client.post(
+        f"/api/v1/projects/{project_id}/members/{first.json()['id']}/remove",
+        headers=headers,
+        json={
+            "reason": "Resource reassigned to another team member",
+            "key_person_replacements": {str(folder.id): second.json()["id"]},
+        },
+    )
+    assert removed.status_code == 200, removed.text
+    assert removed.json()["status"] == "REMOVED"
+    assert removed.json()["removal_reason"] == "Resource reassigned to another team member"
+
+    old_member = db.get(ProjectMember, uuid.UUID(first.json()["id"]))
+    old_folder_assignment = db.scalar(
+        select(FolderAssignment).where(
+            FolderAssignment.project_member_id == uuid.UUID(first.json()["id"])
+        )
+    )
+    old_role_assignment = db.scalar(
+        select(ProjectRoleAssignment).where(
+            ProjectRoleAssignment.project_member_id == uuid.UUID(first.json()["id"])
+        )
+    )
+    replacement_assignment = db.scalar(
+        select(FolderAssignment).where(
+            FolderAssignment.project_member_id == uuid.UUID(second.json()["id"]),
+            FolderAssignment.project_folder_id == folder.id,
+        )
+    )
+    assert old_member is not None and old_member.left_at is not None
+    assert old_folder_assignment.status == "REVOKED"
+    assert old_folder_assignment.is_key_person is False
+    assert old_role_assignment.status == "ENDED"
+    assert replacement_assignment.is_key_person is True
+
+    history = client.get(
+        f"/api/v1/projects/{project_id}/members/history",
+        headers=headers,
+    )
+    assert history.status_code == 200
+    assert any(item["id"] == first.json()["id"] for item in history.json())
+
+    rejoined = client.post(
+        f"/api/v1/projects/{project_id}/members",
+        headers=headers,
+        json={"user_id": str(data["member"].id)},
+    )
+    assert rejoined.status_code == 201, rejoined.text
+    assert rejoined.json()["id"] != first.json()["id"]
+    assert rejoined.json()["status"] == "ACTIVE"
+    assert db.get(ProjectMember, uuid.UUID(first.json()["id"])).status == "REMOVED"
+
+
+def test_cannot_remove_only_key_person_without_replacement(api_data) -> None:
+    client, db, data = api_data
+    from app.core.security import hash_password
+
+    for key in ("admin", "coordinator", "member"):
+        data[key].password_hash = hash_password("Api-Test-Password-42")
+    db.commit()
+    admin_token = client.post(
+        "/api/v1/auth/login",
+        json={"email": data["admin"].email, "password": "Api-Test-Password-42"},
+    ).json()["access_token"]
+    created = client.post(
+        "/api/v1/projects",
+        headers={"Authorization": f"Bearer {admin_token}"},
+        json={
+            "project_code": "API-006",
+            "name": "Key Person Protection Project",
+            "template_version_id": str(data["template_version"].id),
+            "start_date": "2027-06-01",
+            "coordinator_user_id": str(data["coordinator"].id),
+        },
+    )
+    project_id = created.json()["id"]
+    coordinator_token = client.post(
+        "/api/v1/auth/login",
+        json={"email": data["coordinator"].email, "password": "Api-Test-Password-42"},
+    ).json()["access_token"]
+    headers = {"Authorization": f"Bearer {coordinator_token}"}
+    member = client.post(
+        f"/api/v1/projects/{project_id}/members",
+        headers=headers,
+        json={"user_id": str(data["member"].id)},
+    )
+    role = client.post(
+        f"/api/v1/projects/{project_id}/role-assignments",
+        headers=headers,
+        json={
+            "project_member_id": member.json()["id"],
+            "template_work_role_id": str(data["work_role"].id),
+        },
+    )
+    assert role.status_code == 201, role.text
+    blocked = client.post(
+        f"/api/v1/projects/{project_id}/members/{member.json()['id']}/remove",
+        headers=headers,
+        json={"reason": "Member reassigned"},
+    )
+    assert blocked.status_code == 409
+    current = db.get(ProjectMember, uuid.UUID(member.json()["id"]))
+    assert current.status == "ACTIVE"
+    folder_assignment = db.scalar(
+        select(FolderAssignment).where(
+            FolderAssignment.project_member_id == uuid.UUID(member.json()["id"])
+        )
+    )
+    assert folder_assignment.status == "ACTIVE" and folder_assignment.is_key_person

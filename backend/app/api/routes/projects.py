@@ -1,6 +1,7 @@
 """Project creation, membership, work allocation, and activation endpoints."""
 
 import uuid
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import or_, select
@@ -27,6 +28,7 @@ from app.schemas.project import (
     FolderAssignmentResponse,
     ProjectCreate,
     ProjectMemberCreate,
+    ProjectMemberRemove,
     ProjectMemberResponse,
     ProjectResponse,
     ProjectRoleAssignmentCreate,
@@ -95,6 +97,7 @@ def _member_response(member: ProjectMember) -> ProjectMemberResponse:
         project_id=str(member.project_id),
         user_id=str(member.user_id),
         status=member.status,
+        removal_reason=member.removal_reason,
     )
 
 
@@ -299,6 +302,129 @@ def add_project_member(
     except IntegrityError:
         db.rollback()
         raise HTTPException(status_code=409, detail="Membership already exists") from None
+    db.refresh(member)
+    return _member_response(member)
+
+
+@router.get(
+    "/{project_id}/members/history",
+    response_model=list[ProjectMemberResponse],
+)
+def list_project_member_history(
+    project_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[ProjectMemberResponse]:
+    project = _coordinator_project(db, project_id, user)
+    members = db.scalars(
+        select(ProjectMember)
+        .where(ProjectMember.project_id == project.id)
+        .order_by(ProjectMember.joined_at, ProjectMember.id)
+    ).all()
+    return [_member_response(member) for member in members]
+
+
+@router.post(
+    "/{project_id}/members/{member_id}/remove",
+    response_model=ProjectMemberResponse,
+)
+def remove_project_member(
+    project_id: uuid.UUID,
+    member_id: uuid.UUID,
+    body: ProjectMemberRemove,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> ProjectMemberResponse:
+    project = _coordinator_project(db, project_id, user)
+    if project.status not in {"DRAFT", "ACTIVE"}:
+        raise HTTPException(status_code=409, detail="Project does not allow membership changes")
+
+    member = db.scalar(
+        select(ProjectMember).where(
+            ProjectMember.id == member_id,
+            ProjectMember.project_id == project.id,
+            ProjectMember.status == "ACTIVE",
+        )
+    )
+    if member is None:
+        raise HTTPException(status_code=404, detail="Active project member not found")
+
+    assignments = db.scalars(
+        select(FolderAssignment).where(
+            FolderAssignment.project_id == project.id,
+            FolderAssignment.project_member_id == member.id,
+            FolderAssignment.status == "ACTIVE",
+        )
+    ).all()
+    key_person_assignments = [item for item in assignments if item.is_key_person]
+
+    replacements: dict[uuid.UUID, FolderAssignment] = {}
+    try:
+        for folder_key, replacement_member_key in body.key_person_replacements.items():
+            folder_uuid = uuid.UUID(folder_key)
+            replacement_member_uuid = uuid.UUID(replacement_member_key)
+            replacement = db.scalar(
+                select(FolderAssignment).where(
+                    FolderAssignment.project_id == project.id,
+                    FolderAssignment.project_folder_id == folder_uuid,
+                    FolderAssignment.project_member_id == replacement_member_uuid,
+                    FolderAssignment.status == "ACTIVE",
+                    FolderAssignment.is_key_person.is_(False),
+                )
+            )
+            if replacement is None:
+                raise HTTPException(
+                    status_code=422,
+                    detail="Each replacement must be an active direct assignee of that folder",
+                )
+            replacements[folder_uuid] = replacement
+    except ValueError:
+        raise HTTPException(status_code=422, detail="Invalid folder or replacement member ID") from None
+
+    required_folder_ids = {item.project_folder_id for item in key_person_assignments}
+    if set(replacements) != required_folder_ids:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "A replacement Key Person is required for every folder where this member is "
+                "the Key Person. Add another direct assignee first if necessary."
+            ),
+        )
+
+    now = datetime.now(UTC)
+    for assignment in key_person_assignments:
+        assignment.is_key_person = False
+    db.flush()
+
+    for replacement in replacements.values():
+        replacement.is_key_person = True
+
+    for assignment in assignments:
+        assignment.status = "REVOKED"
+        assignment.ended_at = now
+
+    role_assignments = db.scalars(
+        select(ProjectRoleAssignment).where(
+            ProjectRoleAssignment.project_id == project.id,
+            ProjectRoleAssignment.project_member_id == member.id,
+            ProjectRoleAssignment.status == "ACTIVE",
+        )
+    ).all()
+    for assignment in role_assignments:
+        assignment.status = "ENDED"
+        assignment.ended_at = now
+
+    member.status = "REMOVED"
+    member.left_at = now
+    member.removal_reason = body.reason
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail="Membership removal conflicts with a concurrent assignment change",
+        ) from None
     db.refresh(member)
     return _member_response(member)
 
