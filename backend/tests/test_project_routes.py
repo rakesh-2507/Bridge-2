@@ -936,3 +936,24 @@ def test_project_member_uploads_valid_file_and_rejects_invalid_file_independentl
     assert failed.json()["files"][0]["accepted"] is False
     assert failed.json()["files"][0]["error_code"] == "UPLOAD_STORAGE_OR_DATABASE_FAILED"
     assert db.query(Document).count() == 1
+
+    # If metadata commit fails after bytes are written, remove the orphaned object.
+    monkeypatch.undo()
+    monkeypatch.setattr(settings, "private_storage_path", tmp_path / "private-files")
+    from sqlalchemy.exc import SQLAlchemyError
+
+    def fail_commit():
+        raise SQLAlchemyError("simulated database failure")
+
+    monkeypatch.setattr(db, "commit", fail_commit)
+    failed_commit = client.post(
+        f"/api/v1/projects/{project_id}/folders/{folder.id}/documents",
+        headers={"Authorization": f"Bearer {member_token}"},
+        files=[("files", ("db-failure.pdf", b"%PDF-1.7\\ndb-failure", "application/pdf"))],
+    )
+    assert failed_commit.status_code == 200, failed_commit.text
+    assert failed_commit.json()["files"][0]["accepted"] is False
+    assert failed_commit.json()["files"][0]["error_code"] == "UPLOAD_STORAGE_OR_DATABASE_FAILED"
+    assert db.query(Document).count() == 1
+    stored_objects = list((settings.private_storage_path).rglob("*"))
+    assert len([path for path in stored_objects if path.is_file()]) == 1
