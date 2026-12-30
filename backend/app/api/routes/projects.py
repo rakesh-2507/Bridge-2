@@ -2361,6 +2361,18 @@ def restore_document(
     db: Session = Depends(get_db),
 ) -> dict[str, str]:
     """Restore an eligible soft-deleted document; Admin actions are audited."""
+    # Keep the project-first lock order used by document writes to avoid deadlocks.
+    project = db.scalar(
+        select(Project)
+        .where(Project.id == project_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if project is None:
+        raise HTTPException(status_code=404, detail="Project not found")
+    if project.status != "ACTIVE":
+        raise HTTPException(status_code=409, detail="Documents can only be restored in active projects")
+
     document = db.scalar(
         select(Document)
         .where(
@@ -2379,9 +2391,6 @@ def restore_document(
     if deleted_at > now or deleted_at < now - timedelta(days=90):
         raise HTTPException(status_code=409, detail="Document is outside the 90-day restore period")
 
-    project = db.scalar(
-        select(Project).where(Project.id == project_id).with_for_update()
-    )
     folder = db.scalar(
         select(ProjectFolder)
         .where(
@@ -2391,9 +2400,7 @@ def restore_document(
         .with_for_update()
     )
     if (
-        project is None
-        or project.status != "ACTIVE"
-        or folder is None
+        folder is None
         or folder.project_id != project.id
         or folder.deleted_at is not None
     ):
