@@ -1,3 +1,4 @@
+from app.models.document import Document, DocumentVersion
 from app.models.identity import (
     AuthSession,
     Permission,
@@ -25,6 +26,8 @@ from app.models.project import (
 )
 
 __all__ = [
+    "Document",
+    "DocumentVersion",
     "AuthSession",
     "FolderAssignment",
     "FolderSchedule",
