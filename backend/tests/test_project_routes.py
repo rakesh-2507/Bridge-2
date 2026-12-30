@@ -1918,6 +1918,16 @@ def test_overdue_folder_lock_and_delay_request_history(api_data) -> None:
 
     revised_start = schedule.planned_start_date
     revised_end = today + timedelta(days=14)
+    admin_approval = client.post(
+        f"/api/v1/projects/{project_id}/delay-requests/{request_id}/approve",
+        headers=admin_headers,
+        json={
+            "revised_start_date": revised_start.isoformat(),
+            "revised_end_date": revised_end.isoformat(),
+        },
+    )
+    assert admin_approval.status_code == 404
+
     approved = client.post(
         f"/api/v1/projects/{project_id}/delay-requests/{request_id}/approve",
         headers=coordinator_headers,
