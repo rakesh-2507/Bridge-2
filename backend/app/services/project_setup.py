@@ -26,6 +26,24 @@ from app.models.project import (
 from app.services.scheduling import calculate_fs_schedule
 
 
+def _active_project_member_ids(db: Session, project_id: uuid.UUID) -> set[uuid.UUID]:
+    """Return active memberships whose users are active Project Members."""
+    return set(
+        db.scalars(
+            select(ProjectMember.id)
+            .join(User, User.id == ProjectMember.user_id)
+            .join(UserSystemRole, UserSystemRole.user_id == User.id)
+            .join(SystemRole, SystemRole.id == UserSystemRole.role_id)
+            .where(
+                ProjectMember.project_id == project_id,
+                ProjectMember.status == "ACTIVE",
+                User.is_active.is_(True),
+                SystemRole.code == "PROJECT_MEMBER",
+            )
+        ).all()
+    )
+
+
 class ProjectSetupError(ValueError):
     """Raised when a project cannot be instantiated or activated safely."""
 
@@ -176,15 +194,7 @@ def synchronize_role_folder_assignments(
             ProjectRoleAssignment.status == "ACTIVE",
         )
     ).all()
-    active_members = {
-        member.id: member
-        for member in db.scalars(
-            select(ProjectMember).where(
-                ProjectMember.project_id == project.id,
-                ProjectMember.status == "ACTIVE",
-            )
-        ).all()
-    }
+    active_member_ids = _active_project_member_ids(db, project.id)
 
     new_count = 0
     for requirement in requirements:
@@ -194,7 +204,7 @@ def synchronize_role_folder_assignments(
         for role_assignment in role_assignments:
             if role_assignment.template_work_role_id != requirement.template_work_role_id:
                 continue
-            if role_assignment.project_member_id not in active_members:
+            if role_assignment.project_member_id not in active_member_ids:
                 continue
             existing = db.scalar(
                 select(FolderAssignment.id).where(
@@ -270,12 +280,17 @@ def validate_project_activation(db: Session, project_id: uuid.UUID) -> list[str]
         select(FolderSchedule).where(FolderSchedule.project_id == project.id)
     ).all()
     scheduled_folder_ids = {item.project_folder_id for item in schedules}
-    active_assignments = db.scalars(
-        select(FolderAssignment).where(
-            FolderAssignment.project_id == project.id,
-            FolderAssignment.status == "ACTIVE",
-        )
-    ).all()
+    active_member_ids = _active_project_member_ids(db, project.id)
+    active_assignments = [
+        assignment
+        for assignment in db.scalars(
+            select(FolderAssignment).where(
+                FolderAssignment.project_id == project.id,
+                FolderAssignment.status == "ACTIVE",
+            )
+        ).all()
+        if assignment.project_member_id in active_member_ids
+    ]
     assignments_by_folder: dict[uuid.UUID, list[FolderAssignment]] = {}
     for assignment in active_assignments:
         assignments_by_folder.setdefault(assignment.project_folder_id, []).append(assignment)
@@ -301,14 +316,6 @@ def validate_project_activation(db: Session, project_id: uuid.UUID) -> list[str]
             ProjectRoleAssignment.status == "ACTIVE",
         )
     ).all()
-    active_member_ids = set(
-        db.scalars(
-            select(ProjectMember.id).where(
-                ProjectMember.project_id == project.id,
-                ProjectMember.status == "ACTIVE",
-            )
-        ).all()
-    )
     assigned_role_ids = {
         item.template_work_role_id
         for item in active_role_assignments

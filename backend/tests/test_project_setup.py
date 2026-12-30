@@ -88,7 +88,7 @@ def setup_data(db: Session) -> dict[str, object]:
             is_required=True,
         ),
         TemplateFolderSchedule(
-            template_version_id=version.id, template_folder_id=root.id, duration_days=10
+            template_version_id=version.id, template_folder_id=root.id, duration_days=20
         ),
         TemplateFolderSchedule(
             template_version_id=version.id, template_folder_id=child.id, duration_days=4
