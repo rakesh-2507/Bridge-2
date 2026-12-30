@@ -5,7 +5,7 @@ A project and work management platform built around reusable project templates, 
 ## Technology
 
 - Backend: Python 3.11+, FastAPI, SQLAlchemy 2
-- Database: PostgreSQL 16
+- Database: PostgreSQL (local Windows installation for development)
 - Frontend: React 18, TypeScript, Vite
 - File storage: private local filesystem for Release 1; PostgreSQL stores metadata
 
@@ -18,7 +18,7 @@ See [Local Development Setup](docs/LOCAL_DEVELOPMENT.md) for Windows prerequisit
 - backend/ — FastAPI application and tests
 - frontend/ — React + TypeScript application
 - docs/ — requirements, decisions, database design and API contracts
-- docker-compose.yml — local PostgreSQL service
+- scripts/ — Windows local setup and startup scripts
 
 ## Initial scope
 
