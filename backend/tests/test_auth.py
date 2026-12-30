@@ -1,5 +1,6 @@
 from collections.abc import Generator
-from datetime import UTC, datetime
+import uuid
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from fastapi import HTTPException
@@ -11,7 +12,7 @@ from sqlalchemy.pool import StaticPool
 
 from app.api.dependencies.authorization import require_permissions, require_system_roles
 from app.core.config import Settings, settings
-from app.core.security import hash_password
+from app.core.security import hash_password, hash_refresh_token
 from app.db.base import Base
 from app.db.dependencies import get_db
 from app.main import app
@@ -296,7 +297,7 @@ def test_list_sessions_marks_current_session_and_hides_revoked(
 def test_revoke_session_only_allows_own_session(
     client: TestClient, admin_user: User, test_db: Session
 ) -> None:
-    first = _login(client)
+    _login(client)
     first_session = test_db.scalar(
         select(AuthSession).where(AuthSession.user_id == admin_user.id)
     )
@@ -321,9 +322,17 @@ def test_revoke_session_only_allows_own_session(
         is_active=True,
     )
     test_db.add(other_user)
+    test_db.flush()
+    foreign_session = AuthSession(
+        user_id=other_user.id,
+        family_id=uuid.uuid4(),
+        refresh_token_hash=hash_refresh_token("foreign-session-refresh-token"),
+        expires_at=datetime.now(UTC) + timedelta(days=1),
+    )
+    test_db.add(foreign_session)
     test_db.commit()
     foreign_attempt = client.delete(
-        f"/api/v1/auth/sessions/{first_session.id}", headers=second_headers
+        f"/api/v1/auth/sessions/{foreign_session.id}", headers=second_headers
     )
     assert foreign_attempt.status_code == 404
 
