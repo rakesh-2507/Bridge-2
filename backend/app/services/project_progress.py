@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from decimal import Decimal, ROUND_HALF_UP
-from typing import Sequence
 import uuid
+from collections.abc import Sequence
+from decimal import Decimal, ROUND_HALF_UP
 
 from app.models.project import FolderSchedule, ProjectFolder
 
