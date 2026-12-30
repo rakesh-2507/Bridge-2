@@ -1,17 +1,26 @@
 from collections.abc import Generator
 
 import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
+from app.api.dependencies.authorization import require_permissions, require_system_roles
 from app.core.config import settings
 from app.core.security import hash_password
 from app.db.base import Base
 from app.db.dependencies import get_db
 from app.main import app
-from app.models.identity import AuthSession, SystemRole, User, UserSystemRole
+from app.models.identity import (
+    AuthSession,
+    Permission,
+    SystemRole,
+    SystemRolePermission,
+    User,
+    UserSystemRole,
+)
 
 
 @pytest.fixture
@@ -176,3 +185,30 @@ def test_protected_endpoint_rejects_missing_or_invalid_token(client: TestClient)
     assert client.get(
         "/api/v1/auth/me", headers={"Authorization": "Bearer not-a-valid-token"}
     ).status_code == 401
+
+
+def test_system_role_dependency_allows_matching_role_and_denies_other_role(
+    admin_user: User, test_db: Session
+) -> None:
+    assert require_system_roles("ADMIN")(user=admin_user, db=test_db) is admin_user
+    with pytest.raises(HTTPException) as error:
+        require_system_roles("COORDINATOR")(user=admin_user, db=test_db)
+    assert error.value.status_code == 403
+
+
+def test_permission_dependency_requires_all_assigned_permissions(
+    admin_user: User, test_db: Session
+) -> None:
+    role = test_db.scalar(select(SystemRole).where(SystemRole.code == "ADMIN"))
+    assert role is not None
+    permission = Permission(code="users.create", name="Create users")
+    test_db.add(permission)
+    test_db.flush()
+
+    with pytest.raises(HTTPException) as error:
+        require_permissions("users.create")(user=admin_user, db=test_db)
+    assert error.value.status_code == 403
+
+    test_db.add(SystemRolePermission(role_id=role.id, permission_id=permission.id))
+    test_db.commit()
+    assert require_permissions("users.create")(user=admin_user, db=test_db) is admin_user
