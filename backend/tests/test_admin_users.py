@@ -18,6 +18,7 @@ from app.models.identity import AuthSession, SystemRole, User, UserLifecycleAudi
 from app.models.project import (
     FolderAssignment,
     Project,
+    ProjectCoordinatorAssignment,
     ProjectFolder,
     ProjectMember,
     ProjectTemplate,
@@ -241,6 +242,47 @@ def test_admin_can_replace_roles_but_cannot_remove_last_active_admin(
         .where(UserSystemRole.user_id == admin_user.id)
     ).all()
     assert set(roles) == {"ADMIN", "COORDINATOR"}
+
+
+def test_admin_cannot_remove_project_member_role_with_active_membership(
+    client: TestClient, admin_user: User, test_db: Session
+) -> None:
+    departing_user, _, _, _, _ = _create_folder_lifecycle_fixture(test_db, admin_user)
+    response = client.put(
+        f"/api/v1/admin/users/{departing_user.id}/system-roles",
+        headers=_admin_headers(client),
+        json={"system_roles": ["COORDINATOR"]},
+    )
+    assert response.status_code == 409
+    assert "active project memberships" in response.json()["detail"]
+
+
+def test_admin_cannot_remove_coordinator_role_with_active_assignment(
+    client: TestClient, admin_user: User, test_db: Session
+) -> None:
+    departing_user, _, folder, _, _ = _create_folder_lifecycle_fixture(test_db, admin_user)
+    coordinator_role = test_db.scalar(
+        select(SystemRole).where(SystemRole.code == "COORDINATOR")
+    )
+    assert coordinator_role is not None
+    test_db.add(UserSystemRole(user_id=departing_user.id, role_id=coordinator_role.id))
+    test_db.add(
+        ProjectCoordinatorAssignment(
+            project_id=folder.project_id,
+            coordinator_user_id=departing_user.id,
+            assigned_by=admin_user.id,
+            is_active=True,
+        )
+    )
+    test_db.commit()
+
+    response = client.put(
+        f"/api/v1/admin/users/{departing_user.id}/system-roles",
+        headers=_admin_headers(client),
+        json={"system_roles": ["PROJECT_MEMBER"]},
+    )
+    assert response.status_code == 409
+    assert "active Coordinator assignments" in response.json()["detail"]
 
 
 def test_admin_can_list_system_roles(client: TestClient, admin_user: User) -> None:

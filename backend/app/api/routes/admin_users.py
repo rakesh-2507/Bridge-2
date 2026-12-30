@@ -220,6 +220,33 @@ def replace_user_system_roles(
                 detail="The last active administrator cannot lose the ADMIN role",
             )
 
+    will_be_project_member = "PROJECT_MEMBER" in body.system_roles
+    active_membership = db.scalar(
+        select(ProjectMember.id)
+        .where(ProjectMember.user_id == user.id, ProjectMember.status == "ACTIVE")
+        .limit(1)
+    )
+    if active_membership is not None and not will_be_project_member:
+        raise HTTPException(
+            status_code=409,
+            detail="PROJECT_MEMBER role cannot be removed while the user has active project memberships",
+        )
+
+    will_be_coordinator = "COORDINATOR" in body.system_roles
+    active_coordinator_assignment = db.scalar(
+        select(ProjectCoordinatorAssignment.id)
+        .where(
+            ProjectCoordinatorAssignment.coordinator_user_id == user.id,
+            ProjectCoordinatorAssignment.is_active.is_(True),
+        )
+        .limit(1)
+    )
+    if active_coordinator_assignment is not None and not will_be_coordinator:
+        raise HTTPException(
+            status_code=409,
+            detail="COORDINATOR role cannot be removed while the user has active Coordinator assignments",
+        )
+
     db.execute(delete(UserSystemRole).where(UserSystemRole.user_id == user.id))
     db.add_all(
         UserSystemRole(user_id=user.id, role_id=role.id, assigned_by=actor.id)
