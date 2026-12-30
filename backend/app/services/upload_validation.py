@@ -131,7 +131,7 @@ def _detect_mime(extension: str, header: bytes, stream: BinaryIO) -> str | None:
             with zipfile.ZipFile(stream) as archive:
                 names = set(archive.namelist())
                 normalized_names = {
-                    name.replace("\\\\", "/").casefold() for name in names
+                    name.replace("\\", "/").casefold() for name in names
                 }
                 office_types = {
                     ".docx": ({"[Content_Types].xml", "word/document.xml"}, "application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
