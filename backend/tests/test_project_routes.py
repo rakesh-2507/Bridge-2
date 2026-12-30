@@ -1123,6 +1123,10 @@ def test_project_member_uploads_valid_file_and_rejects_invalid_file_independentl
     stored_objects = list(settings.private_storage_path.rglob("*"))
     assert len([path for path in stored_objects if path.is_file()]) == 3
 
+    # Restore the real commit method before testing subsequent document operations.
+    monkeypatch.undo()
+    monkeypatch.setattr(settings, "private_storage_path", tmp_path / "private-files")
+
     # Document creator can rename within their folder scope; other roles cannot override ownership.
     renamed_document = client.patch(
         f"/api/v1/projects/{project_id}/documents/{document.id}/name",
