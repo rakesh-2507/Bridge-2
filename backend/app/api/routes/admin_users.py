@@ -320,6 +320,12 @@ def deactivate_user(
     folder_assignments: list[FolderAssignment] = []
     role_assignments: list[ProjectRoleAssignment] = []
     key_person_replacements: dict[uuid.UUID, FolderAssignment] = {}
+    if not member_ids and body.key_person_replacements:
+        raise HTTPException(
+            status_code=422,
+            detail="Key Person replacements were supplied but the user has no active project memberships",
+        )
+
     if member_ids:
         folder_assignments = db.scalars(select(FolderAssignment).where(
             FolderAssignment.project_member_id.in_(member_ids), FolderAssignment.status == "ACTIVE"
@@ -405,9 +411,10 @@ def deactivate_user(
             )
 
     user.is_active = False
-    db.execute(update(AuthSession).where(
+    revoked_session_result = db.execute(update(AuthSession).where(
         AuthSession.user_id == user.id, AuthSession.revoked_at.is_(None)
     ).values(revoked_at=now))
+    revoked_sessions_count = revoked_session_result.rowcount or 0
     for member in members:
         member.status = "REMOVED"
         member.left_at = now
@@ -451,9 +458,7 @@ def deactivate_user(
         user=_user_response(user, roles), action="DEACTIVATED",
         affected_project_memberships=len(members), revoked_folder_assignments=len(folder_assignments),
         ended_work_role_assignments=len(role_assignments), ended_coordinator_assignments=len(coordinator_rows),
-        revoked_sessions=db.scalar(select(func.count(AuthSession.id)).where(
-            AuthSession.user_id == user.id, AuthSession.revoked_at.is_not(None)
-        )) or 0,
+        revoked_sessions=revoked_sessions_count,
     )
 
 
