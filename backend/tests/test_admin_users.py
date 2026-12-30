@@ -7,8 +7,19 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.security import verify_password
+from app.core.security import hash_password, verify_password
 from app.models.identity import SystemRole, User, UserSystemRole
+
+
+@pytest.fixture(autouse=True)
+def seed_non_admin_system_roles(test_db: Session) -> None:
+    for code, name in (
+        ("COORDINATOR", "Coordinator"),
+        ("PROJECT_MEMBER", "Project Member"),
+    ):
+        if test_db.scalar(select(SystemRole.id).where(SystemRole.code == code)) is None:
+            test_db.add(SystemRole(code=code, name=name))
+    test_db.commit()
 
 
 def _admin_headers(client: TestClient) -> dict[str, str]:
@@ -127,7 +138,7 @@ def test_non_admin_cannot_access_admin_user_endpoints(
     member = User(
         full_name="Regular Member",
         email="member@example.test",
-        password_hash="unused",
+        password_hash=hash_password("Member-Password-42"),
         is_active=True,
     )
     test_db.add(member)
@@ -136,7 +147,7 @@ def test_non_admin_cannot_access_admin_user_endpoints(
     test_db.commit()
     login = client.post(
         "/api/v1/auth/login",
-        json={"email": member.email, "password": "unused"},
+        json={"email": member.email, "password": "Member-Password-42"},
     )
     assert login.status_code == 200
     headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
