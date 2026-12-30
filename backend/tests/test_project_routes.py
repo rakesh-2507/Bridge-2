@@ -1,8 +1,8 @@
 """API tests for project creation, membership, work allocation, and activation."""
 
 import uuid
-from datetime import UTC, timedelta
 from collections.abc import Generator
+from datetime import UTC, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
