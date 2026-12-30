@@ -214,6 +214,12 @@ def test_project_member_cannot_manage_membership(api_data) -> None:
         json={"user_id": str(data["outsider"].id)},
     )
     assert denied.status_code == 404
+    denied_version = client.post(
+        f"/api/v1/projects/{project_id}/documents/{document.id}/versions",
+        headers={"Authorization": f"Bearer {outsider_token}"},
+        files={"file": ("unauthorized.pdf", b"%PDF-1.7\\nnope", "application/pdf")},
+    )
+    assert denied_version.status_code == 404
 
 
 
@@ -984,4 +990,19 @@ def test_project_member_uploads_valid_file_and_rejects_invalid_file_independentl
     assert failed_commit.json()["files"][0]["error_code"] == "UPLOAD_STORAGE_OR_DATABASE_FAILED"
     assert db.query(Document).count() == 1
     stored_objects = list((settings.private_storage_path).rglob("*"))
+    assert len([path for path in stored_objects if path.is_file()]) == 1
+
+    # Failed version metadata commits also remove the newly written object.
+    failed_version_commit = client.post(
+        f"/api/v1/projects/{project_id}/documents/{document.id}/versions",
+        headers={"Authorization": f"Bearer {member_token}"},
+        files={"file": ("revision-db-failure.pdf", b"%PDF-1.7\\nrevision-failure", "application/pdf")},
+    )
+    assert failed_version_commit.status_code == 200, failed_version_commit.text
+    assert failed_version_commit.json()["accepted"] is False
+    assert failed_version_commit.json()["error_code"] == "UPLOAD_STORAGE_OR_DATABASE_FAILED"
+    assert db.query(DocumentVersion).filter(
+        DocumentVersion.document_id == document.id
+    ).count() == 2
+    stored_objects = list(settings.private_storage_path.rglob("*"))
     assert len([path for path in stored_objects if path.is_file()]) == 1
