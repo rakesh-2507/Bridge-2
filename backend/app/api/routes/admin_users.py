@@ -1,6 +1,7 @@
 """Organization user administration endpoints."""
 
 import uuid
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import delete, func, or_, select, update
@@ -11,10 +12,12 @@ from app.api.dependencies.authorization import require_system_roles
 from app.core.security import hash_password
 from app.db.dependencies import get_db
 from app.models.identity import (
+    AuthSession,
     Permission,
     SystemRole,
     SystemRolePermission,
     User,
+    UserLifecycleAudit,
     UserSystemRole,
 )
 from app.models.project import (\n    FolderAssignment,\n    ProjectCoordinatorAssignment,\n    ProjectMember,\n    ProjectRoleAssignment,\n)\nfrom app.schemas.admin_users import (

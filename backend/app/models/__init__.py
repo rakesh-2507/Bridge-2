@@ -5,6 +5,7 @@ from app.models.identity import (
     SystemRole,
     SystemRolePermission,
     User,
+    UserLifecycleAudit,
     UserSystemRole,
 )
 from app.models.project import (
@@ -49,5 +50,6 @@ __all__ = [
     "TemplateVersion",
     "TemplateWorkRole",
     "User",
+    "UserLifecycleAudit",
     "UserSystemRole",
 ]
