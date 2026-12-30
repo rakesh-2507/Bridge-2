@@ -1,0 +1,180 @@
+"""Tests for organization user administration."""
+
+import uuid
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.core.security import verify_password
+from app.models.identity import SystemRole, User, UserSystemRole
+
+
+def _admin_headers(client: TestClient) -> dict[str, str]:
+    response = client.post(
+        "/api/v1/auth/login",
+        json={"email": "admin@example.test", "password": "Correct-Horse-Battery-42"},
+    )
+    assert response.status_code == 200
+    return {"Authorization": f"Bearer {response.json()['access_token']}"}
+
+
+def test_admin_can_create_user_with_default_project_member_role(
+    client: TestClient, admin_user: User, test_db: Session
+) -> None:
+    response = client.post(
+        "/api/v1/admin/users",
+        headers=_admin_headers(client),
+        json={
+            "full_name": "  New Member ",
+            "email": " NEW.MEMBER@example.test ",
+            "password": "Initial-Password-42",
+        },
+    )
+    assert response.status_code == 201
+    payload = response.json()
+    assert payload["full_name"] == "New Member"
+    assert payload["email"] == "new.member@example.test"
+    assert payload["system_roles"] == ["PROJECT_MEMBER"]
+    created = test_db.get(User, uuid.UUID(payload["id"]))
+    assert created is not None
+    assert verify_password("Initial-Password-42", created.password_hash)
+    assignment = test_db.scalar(
+        select(UserSystemRole).where(UserSystemRole.user_id == created.id)
+    )
+    assert assignment is not None and assignment.assigned_by == admin_user.id
+
+
+def test_admin_user_creation_rejects_duplicate_email(
+    client: TestClient, admin_user: User
+) -> None:
+    response = client.post(
+        "/api/v1/admin/users",
+        headers=_admin_headers(client),
+        json={
+            "full_name": "Duplicate",
+            "email": " ADMIN@example.test ",
+            "password": "Initial-Password-42",
+        },
+    )
+    assert response.status_code == 409
+
+
+def test_admin_user_creation_rejects_unknown_role(
+    client: TestClient, admin_user: User
+) -> None:
+    response = client.post(
+        "/api/v1/admin/users",
+        headers=_admin_headers(client),
+        json={
+            "full_name": "Invalid Role",
+            "email": "invalid-role@example.test",
+            "password": "Initial-Password-42",
+            "system_roles": ["KEY_PERSON"],
+        },
+    )
+    assert response.status_code == 422
+
+
+def test_admin_can_search_filter_and_paginate_users(
+    client: TestClient, admin_user: User
+) -> None:
+    headers = _admin_headers(client)
+    for index in range(3):
+        response = client.post(
+            "/api/v1/admin/users",
+            headers=headers,
+            json={
+                "full_name": f"Search Member {index}",
+                "email": f"search{index}@example.test",
+                "password": "Initial-Password-42",
+            },
+        )
+        assert response.status_code == 201
+
+    response = client.get(
+        "/api/v1/admin/users?q=SEARCH&page=2&page_size=1&is_active=true",
+        headers=headers,
+    )
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["total"] == 3
+    assert payload["page"] == 2
+    assert payload["page_size"] == 1
+    assert len(payload["items"]) == 1
+    assert "password_hash" not in payload["items"][0]
+
+
+def test_admin_can_get_user_detail_and_unknown_user_is_404(
+    client: TestClient, admin_user: User
+) -> None:
+    headers = _admin_headers(client)
+    response = client.get(f"/api/v1/admin/users/{admin_user.id}", headers=headers)
+    assert response.status_code == 200
+    assert response.json()["email"] == admin_user.email
+    missing = client.get(f"/api/v1/admin/users/{uuid.uuid4()}", headers=headers)
+    assert missing.status_code == 404
+
+
+def test_non_admin_cannot_access_admin_user_endpoints(
+    client: TestClient, test_db: Session
+) -> None:
+    role = test_db.scalar(select(SystemRole).where(SystemRole.code == "PROJECT_MEMBER"))
+    if role is None:
+        role = SystemRole(code="PROJECT_MEMBER", name="Project Member")
+        test_db.add(role)
+    member = User(
+        full_name="Regular Member",
+        email="member@example.test",
+        password_hash="unused",
+        is_active=True,
+    )
+    test_db.add(member)
+    test_db.flush()
+    test_db.add(UserSystemRole(user_id=member.id, role_id=role.id))
+    test_db.commit()
+    login = client.post(
+        "/api/v1/auth/login",
+        json={"email": member.email, "password": "unused"},
+    )
+    assert login.status_code == 200
+    headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+    response = client.get("/api/v1/admin/users", headers=headers)
+    assert response.status_code == 403
+
+
+def test_admin_can_replace_roles_but_cannot_remove_last_active_admin(
+    client: TestClient, admin_user: User, test_db: Session
+) -> None:
+    headers = _admin_headers(client)
+    response = client.put(
+        f"/api/v1/admin/users/{admin_user.id}/system-roles",
+        headers=headers,
+        json={"system_roles": ["ADMIN", "COORDINATOR"]},
+    )
+    assert response.status_code == 200
+    assert response.json()["system_roles"] == ["ADMIN", "COORDINATOR"]
+
+    conflict = client.put(
+        f"/api/v1/admin/users/{admin_user.id}/system-roles",
+        headers=headers,
+        json={"system_roles": ["PROJECT_MEMBER"]},
+    )
+    assert conflict.status_code == 409
+    roles = test_db.scalars(
+        select(SystemRole.code)
+        .join(UserSystemRole, UserSystemRole.role_id == SystemRole.id)
+        .where(UserSystemRole.user_id == admin_user.id)
+    ).all()
+    assert set(roles) == {"ADMIN", "COORDINATOR"}
+
+
+def test_admin_can_list_system_roles(client: TestClient, admin_user: User) -> None:
+    response = client.get("/api/v1/admin/system-roles", headers=_admin_headers(client))
+    assert response.status_code == 200
+    assert {item["code"] for item in response.json()} >= {
+        "ADMIN",
+        "COORDINATOR",
+        "PROJECT_MEMBER",
+    }

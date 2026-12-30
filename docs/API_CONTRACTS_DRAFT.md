@@ -84,6 +84,18 @@ The current-user response includes user identity, active status, system role cod
 
 Deactivating a user must revoke their access immediately and process active project assignments according to the agreed user-deactivation workflow. It must not delete content or history. Reactivation does not restore revoked assignments.
 
+### Organization user administration
+
+All endpoints below require the organization-wide `ADMIN` system role.
+
+`POST /api/v1/admin/users` creates an active organization user. The request accepts `full_name`, normalized `email`, an Admin-provided initial `password` (12–256 characters), and optional `system_roles`. If omitted, the user receives `PROJECT_MEMBER`. There is no email/invitation workflow in release 1; the Admin securely provides the initial password to the user, who can change it through the authenticated change-password endpoint.
+
+`GET /api/v1/admin/users` supports optional `q` (name/email search), `is_active`, `page` (default 1), and `page_size` (default 25, maximum 100). It returns `items`, `total`, `page`, and `page_size`.
+
+`GET /api/v1/admin/users/{user_id}` returns one user and assigned system role codes. `PUT /api/v1/admin/users/{user_id}/system-roles` replaces the user's complete role set using `{"system_roles":["PROJECT_MEMBER"]}`. Only seeded system roles are assignable; Key Person is a folder assignment, not a system role. The last active Admin cannot have the ADMIN role removed. `GET /api/v1/admin/system-roles` returns the available system roles and their permission codes.
+
+Password hashes and authentication tokens are never included in these responses. Duplicate email returns 409; unknown role codes return 422.
+
 ## 4. Project templates
 
 | Method | Endpoint | Purpose | Access |
