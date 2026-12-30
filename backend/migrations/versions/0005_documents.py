@@ -30,7 +30,7 @@ def upgrade() -> None:
         sa.ForeignKeyConstraint(["deleted_by"], ["users.id"], ondelete="RESTRICT"),
         sa.CheckConstraint("length(trim(display_name)) > 0", name="ck_document_display_name_nonblank"),
         sa.CheckConstraint("length(trim(original_filename)) > 0", name="ck_document_filename_nonblank"),
-        sa.CheckConstraint("(deleted_at IS NULL AND deleted_by IS NULL AND deletion_reason IS NULL) OR (deleted_at IS NOT NULL AND deleted_by IS NOT NULL)", name="ck_document_deletion_metadata"),
+        sa.CheckConstraint("(deleted_at IS NULL AND deleted_by IS NULL AND deletion_reason IS NULL) OR (deleted_at IS NOT NULL AND deleted_by IS NOT NULL AND length(trim(deletion_reason)) > 0)", name="ck_document_deletion_metadata"),
     )
     op.create_index("ix_documents_project_folder_deleted", "documents", ["project_id", "folder_id", "deleted_at"])
     op.create_index("ix_documents_original_uploader", "documents", ["original_uploader_id"])
@@ -63,6 +63,9 @@ def upgrade() -> None:
         sa.UniqueConstraint("storage_key", name="uq_document_versions_storage_key"),
         sa.CheckConstraint("version_number > 0", name="ck_document_version_number_positive"),
         sa.CheckConstraint("size_bytes > 0", name="ck_document_version_size_positive"),
+        sa.CheckConstraint("length(trim(storage_key)) > 0", name="ck_document_version_storage_key_nonblank"),
+        sa.CheckConstraint("length(trim(detected_mime_type)) > 0", name="ck_document_version_mime_nonblank"),
+        sa.CheckConstraint("length(trim(original_filename)) > 0", name="ck_document_version_filename_nonblank"),
         sa.CheckConstraint("length(sha256) = 64", name="ck_document_version_sha256_length"),
         sa.CheckConstraint("scan_status IN ('PENDING_SCAN','CLEAN','INFECTED','SCAN_FAILED')", name="ck_document_version_scan_status"),
         sa.CheckConstraint("NOT is_current OR scan_status = 'CLEAN'", name="ck_document_version_current_clean"),

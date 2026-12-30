@@ -10,6 +10,7 @@ from sqlalchemy.pool import StaticPool
 
 from app.db.base import Base
 from app.models.identity import SystemRole, User, UserSystemRole
+from app.models.document import Document, DocumentVersion
 from app.models.project import (
     FolderAssignment,
     FolderSchedule,
@@ -241,3 +242,64 @@ def test_activation_succeeds_after_every_folder_has_direct_assignee_and_key_pers
     db.flush()
     activated = activate_project(db, project.id)
     assert activated.status == "ACTIVE"
+
+
+
+def test_document_versions_preserve_uploader_and_promote_only_clean_current_version(
+    db: Session, setup_data: dict[str, object]
+) -> None:
+    project = instantiate_project_template(db, setup_data["project"].id)
+    folder = db.scalar(
+        select(ProjectFolder).where(ProjectFolder.project_id == project.id)
+    )
+    original_uploader = setup_data["member_user"]
+    later_uploader = setup_data["admin"]
+    document = Document(
+        project_id=project.id,
+        folder_id=folder.id,
+        original_uploader_id=original_uploader.id,
+        display_name="Design brief",
+        original_filename="design.pdf",
+    )
+    db.add(document)
+    db.flush()
+
+    first = DocumentVersion(
+        document_id=document.id,
+        version_number=1,
+        uploaded_by=original_uploader.id,
+        original_filename="design.pdf",
+        storage_key="opaque-version-one",
+        detected_mime_type="application/pdf",
+        size_bytes=128,
+        sha256="a" * 64,
+        scan_status="CLEAN",
+        is_current=True,
+    )
+    second = DocumentVersion(
+        document_id=document.id,
+        version_number=2,
+        uploaded_by=later_uploader.id,
+        original_filename="design-revised.pdf",
+        storage_key="opaque-version-two",
+        detected_mime_type="application/pdf",
+        size_bytes=256,
+        sha256="b" * 64,
+        scan_status="PENDING_SCAN",
+        is_current=False,
+    )
+    db.add_all([first, second])
+    db.flush()
+
+    assert document.original_uploader_id == original_uploader.id
+    assert first.uploaded_by == original_uploader.id
+    assert second.uploaded_by == later_uploader.id
+    assert first.is_current is True
+    assert second.is_current is False
+
+    first.is_current = False
+    second.scan_status = "CLEAN"
+    second.is_current = True
+    db.flush()
+    assert first.is_current is False
+    assert second.is_current is True

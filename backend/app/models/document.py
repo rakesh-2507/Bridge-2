@@ -59,7 +59,7 @@ class Document(Base):
         CheckConstraint("length(trim(original_filename)) > 0", name="ck_document_filename_nonblank"),
         CheckConstraint(
             "(deleted_at IS NULL AND deleted_by IS NULL AND deletion_reason IS NULL) OR "
-            "(deleted_at IS NOT NULL AND deleted_by IS NOT NULL)",
+            "(deleted_at IS NOT NULL AND deleted_by IS NOT NULL AND length(trim(deletion_reason)) > 0)",
             name="ck_document_deletion_metadata",
         ),
         Index("ix_documents_project_folder_deleted", "project_id", "folder_id", "deleted_at"),
@@ -79,7 +79,7 @@ class DocumentVersion(Base):
         ForeignKey("users.id", ondelete="RESTRICT"), nullable=False
     )
     original_filename: Mapped[str] = mapped_column(String(255), nullable=False)
-    storage_key: Mapped[str] = mapped_column(String(180), nullable=False, unique=True)
+    storage_key: Mapped[str] = mapped_column(String(180), nullable=False)
     detected_mime_type: Mapped[str] = mapped_column(String(120), nullable=False)
     size_bytes: Mapped[int] = mapped_column(BigInteger, nullable=False)
     sha256: Mapped[str] = mapped_column(String(64), nullable=False)
@@ -98,8 +98,12 @@ class DocumentVersion(Base):
     __table_args__ = (
         UniqueConstraint("document_id", "version_number", name="uq_document_version_number"),
         UniqueConstraint("document_id", "id", name="uq_document_version_document_id"),
+        UniqueConstraint("storage_key", name="uq_document_versions_storage_key"),
         CheckConstraint("version_number > 0", name="ck_document_version_number_positive"),
         CheckConstraint("size_bytes > 0", name="ck_document_version_size_positive"),
+        CheckConstraint("length(trim(storage_key)) > 0", name="ck_document_version_storage_key_nonblank"),
+        CheckConstraint("length(trim(detected_mime_type)) > 0", name="ck_document_version_mime_nonblank"),
+        CheckConstraint("length(trim(original_filename)) > 0", name="ck_document_version_filename_nonblank"),
         CheckConstraint("length(sha256) = 64", name="ck_document_version_sha256_length"),
         CheckConstraint(
             "scan_status IN ('PENDING_SCAN','CLEAN','INFECTED','SCAN_FAILED')",
