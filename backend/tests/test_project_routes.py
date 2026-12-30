@@ -1010,6 +1010,21 @@ def test_project_member_uploads_valid_file_and_rejects_invalid_file_independentl
     )
     assert admin_download.status_code == 200, admin_download.text
 
+    # Admin and Coordinator privileges do not bypass a soft-deleted parent folder.
+    folder = db.get(ProjectFolder, document.folder_id)
+    assert folder is not None
+    folder.deleted_at = datetime.now(UTC)
+    db.commit()
+    for headers in (
+        member_headers,
+        coordinator_headers,
+        {"Authorization": f"Bearer {admin_token}"},
+    ):
+        deleted_folder_download = client.get(download_url, headers=headers)
+        assert deleted_folder_download.status_code == 404
+    folder.deleted_at = None
+    db.commit()
+
     # An infected version is never downloadable and does not replace the CLEAN current version.
     infected_upload = client.post(
         f"/api/v1/projects/{project_id}/documents/{document.id}/versions",
