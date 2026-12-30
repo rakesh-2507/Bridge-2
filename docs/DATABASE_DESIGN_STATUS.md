@@ -218,3 +218,15 @@ The first document schema slice is implemented in migration `0005_documents`:
 - Every document is constrained to a folder in the same project. Historical uploader references are restrictive.
 - Version metadata supports PENDING_SCAN, CLEAN, INFECTED and SCAN_FAILED. Infected versions require a detection timestamp.
 - File bytes, upload APIs, scanner integration, download authorization, retention jobs and document audit events are not implemented by this schema migration; they remain separate implementation slices.
+
+
+## Implemented private local filesystem storage adapter
+
+The backend now has a provider-neutral storage protocol and a private local filesystem implementation:
+- File bytes are stored under a configurable `PRIVATE_STORAGE_PATH` (default: `backend/var/private-files` when the API is started from the backend directory).
+- The adapter generates opaque UUID-based keys; original filenames and user-controlled paths are never used as filesystem paths.
+- Objects are stored in two-character prefix directories, with exclusive creation to prevent overwrites.
+- Storage keys are strictly validated. Path traversal, unexpected key formats and symlinked object paths are rejected.
+- Reads return a binary stream; deletes are idempotent and report whether an object existed.
+- Failed writes remove partial objects. The adapter does not expose filesystem paths through its interface.
+- Upload endpoints, content/MIME validation, quarantine orchestration, malware scanning, download authorization and retention cleanup remain separate implementation slices.
