@@ -1256,3 +1256,121 @@ def upload_documents(
         "accepted": all(item["accepted"] for item in results),
         "files": results,
     }
+
+@router.post(
+    "/{project_id}/documents/{document_id}/versions",
+    status_code=status.HTTP_200_OK,
+)
+def upload_document_version(
+    project_id: uuid.UUID,
+    document_id: uuid.UUID,
+    file: UploadFile = File(...),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, object]:
+    """Add an immutable quarantined version without replacing the current version."""
+    document = db.scalar(
+        select(Document)
+        .where(
+            Document.id == document_id,
+            Document.project_id == project_id,
+            Document.deleted_at.is_(None),
+        )
+        .with_for_update()
+    )
+    if document is None:
+        raise HTTPException(status_code=404, detail="Document not found")
+
+    project, _member, _folder = _member_folder_access(
+        db, project_id, document.folder_id, user
+    )
+    if project.status != "ACTIVE":
+        raise HTTPException(
+            status_code=409,
+            detail="Document versions can only be uploaded to active projects",
+        )
+
+    try:
+        file.file.seek(0, 2)
+        size_bytes = file.file.tell()
+        file.file.seek(0)
+    except OSError:
+        size_bytes = -1
+
+    candidate = UploadCandidate(file.filename or "", size_bytes, file.file)
+    policy = UploadPolicy(
+        max_files=1,
+        max_file_bytes=settings.max_upload_file_bytes,
+        max_batch_bytes=settings.max_upload_batch_bytes,
+    )
+    checked = validate_upload_batch([candidate], policy).files[0]
+    if not checked.accepted:
+        return {
+            "document_id": str(document.id),
+            "accepted": False,
+            "error_code": checked.error_code,
+            "message": checked.message,
+        }
+
+    filename = PurePath(candidate.filename.replace("\\\\", "/")).name
+    if len(filename) > 255:
+        return {
+            "document_id": str(document.id),
+            "accepted": False,
+            "error_code": "FILENAME_TOO_LONG",
+            "message": "Filename must be 255 characters or fewer",
+        }
+
+    storage = LocalFileStorage(settings.private_storage_path)
+    storage_key: str | None = None
+    try:
+        digest = hashlib.sha256()
+        candidate.stream.seek(0)
+        while chunk := candidate.stream.read(1024 * 1024):
+            digest.update(chunk)
+        candidate.stream.seek(0)
+        storage_key = storage.store(candidate.stream)
+
+        latest_version = db.scalar(
+            select(func.max(DocumentVersion.version_number)).where(
+                DocumentVersion.document_id == document.id
+            )
+        )
+        version = DocumentVersion(
+            document_id=document.id,
+            version_number=(latest_version or 0) + 1,
+            uploaded_by=user.id,
+            original_filename=filename,
+            storage_key=storage_key,
+            detected_mime_type=checked.detected_mime_type or "application/octet-stream",
+            size_bytes=candidate.size_bytes,
+            sha256=digest.hexdigest(),
+            scan_status="PENDING_SCAN",
+            is_current=False,
+        )
+        db.add(version)
+        db.commit()
+        return {
+            "document_id": str(document.id),
+            "accepted": True,
+            "version_id": str(version.id),
+            "version_number": version.version_number,
+            "scan_status": version.scan_status,
+            "detected_mime_type": version.detected_mime_type,
+            "size_bytes": version.size_bytes,
+            "download_available": False,
+        }
+    except (SQLAlchemyError, OSError):
+        db.rollback()
+        if storage_key is not None:
+            try:
+                storage.delete(storage_key)
+            except OSError:
+                pass
+        return {
+            "document_id": str(document.id),
+            "accepted": False,
+            "error_code": "UPLOAD_STORAGE_OR_DATABASE_FAILED",
+            "message": "This version could not be stored; retry the upload",
+        }
+

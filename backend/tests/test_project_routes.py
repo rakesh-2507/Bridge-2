@@ -889,6 +889,34 @@ def test_project_member_uploads_valid_file_and_rejects_invalid_file_independentl
     assert version.scan_status == "PENDING_SCAN"
     assert (settings.private_storage_path / version.storage_key[:2] / version.storage_key).read_bytes() == b"%PDF-1.7\\ncontent"
 
+
+    # A new version is immutable and does not replace the existing version.
+    revised = client.post(
+        f"/api/v1/projects/{project_id}/documents/{document.id}/versions",
+        headers={"Authorization": f"Bearer {member_token}"},
+        files={"file": ("revision.pdf", b"%PDF-1.7\\nrevision", "application/pdf")},
+    )
+    assert revised.status_code == 200, revised.text
+    revised_payload = revised.json()
+    assert revised_payload["accepted"] is True
+    assert revised_payload["version_number"] == 2
+    assert revised_payload["scan_status"] == "PENDING_SCAN"
+    assert revised_payload["download_available"] is False
+    db.refresh(document)
+    versions = db.scalars(
+        select(DocumentVersion)
+        .where(DocumentVersion.document_id == document.id)
+        .order_by(DocumentVersion.version_number)
+    ).all()
+    assert document.original_uploader_id == data["member"].id
+    assert len(versions) == 2
+    assert versions[0].id == version.id
+    assert versions[0].uploaded_by == data["member"].id
+    assert versions[0].is_current is False
+    assert versions[1].uploaded_by == data["member"].id
+    assert versions[1].scan_status == "PENDING_SCAN"
+    assert versions[1].is_current is False
+
     # Unassigned organization users cannot upload into a project folder.
     data["outsider"].password_hash = hash_password("Api-Test-Password-42")
     db.commit()
