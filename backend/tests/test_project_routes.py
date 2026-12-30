@@ -1565,3 +1565,97 @@ def test_admin_can_manage_project_lifecycle(api_data) -> None:
         ("ON_HOLD", "ACTIVE"),
     ]
     assert all(item["actor_user_id"] == str(data["admin"].id) for item in history.json())
+
+
+
+def test_project_cancellation_is_authorized_audited_and_read_only(api_data) -> None:
+    client, db, data = api_data
+    from app.core.security import hash_password
+    from app.models.project import Project, ProjectLifecycleAudit
+
+    for key in ("admin", "coordinator", "member"):
+        data[key].password_hash = hash_password("Api-Test-Password-42")
+    db.commit()
+    admin_token = client.post(
+        "/api/v1/auth/login",
+        json={"email": data["admin"].email, "password": "Api-Test-Password-42"},
+    ).json()["access_token"]
+    coordinator_token = client.post(
+        "/api/v1/auth/login",
+        json={"email": data["coordinator"].email, "password": "Api-Test-Password-42"},
+    ).json()["access_token"]
+    member_token = client.post(
+        "/api/v1/auth/login",
+        json={"email": data["member"].email, "password": "Api-Test-Password-42"},
+    ).json()["access_token"]
+    admin_headers = {"Authorization": f"Bearer {admin_token}"}
+    coordinator_headers = {"Authorization": f"Bearer {coordinator_token}"}
+    member_headers = {"Authorization": f"Bearer {member_token}"}
+    created = client.post(
+        "/api/v1/projects",
+        headers=admin_headers,
+        json={
+            "project_code": "CANCEL-001",
+            "name": "Cancellation Project",
+            "template_version_id": str(data["template_version"].id),
+            "start_date": "2027-01-01",
+            "coordinator_user_id": str(data["coordinator"].id),
+        },
+    )
+    assert created.status_code == 201, created.text
+    project_id = created.json()["id"]
+
+    # A project member cannot cancel, even with a valid reason.
+    denied = client.post(
+        f"/api/v1/projects/{project_id}/cancel",
+        headers=member_headers,
+        json={"reason": "Member is not authorized"},
+    )
+    assert denied.status_code == 404
+
+    blank = client.post(
+        f"/api/v1/projects/{project_id}/cancel",
+        headers=coordinator_headers,
+        json={"reason": "    "},
+    )
+    assert blank.status_code == 422
+    cancelled = client.post(
+        f"/api/v1/projects/{project_id}/cancel",
+        headers=coordinator_headers,
+        json={"reason": "Project scope withdrawn"},
+    )
+    assert cancelled.status_code == 200, cancelled.text
+    assert cancelled.json()["status"] == "CANCELLED"
+
+    history = client.get(
+        f"/api/v1/projects/{project_id}/lifecycle-history", headers=coordinator_headers
+    )
+    assert history.status_code == 200, history.text
+    cancellation = history.json()[-1]
+    assert cancellation["from_status"] == "DRAFT"
+    assert cancellation["to_status"] == "CANCELLED"
+    assert cancellation["actor_user_id"] == str(data["coordinator"].id)
+    assert cancellation["reason"] == "Project scope withdrawn"
+
+    project = db.get(Project, uuid.UUID(project_id))
+    schedule = db.scalar(select(FolderSchedule).where(FolderSchedule.project_id == project.id))
+    original_dates = (schedule.planned_start_date, schedule.planned_end_date, schedule.schedule_state)
+    # Cancellation is terminal; lifecycle retries and member writes remain blocked.
+    repeated = client.post(
+        f"/api/v1/projects/{project_id}/cancel",
+        headers=admin_headers,
+        json={"reason": "Repeated cancellation"},
+    )
+    assert repeated.status_code == 409
+    member = client.post(
+        f"/api/v1/projects/{project_id}/members",
+        headers=coordinator_headers,
+        json={"user_id": str(data["member"].id)},
+    )
+    assert member.status_code == 409
+    db.refresh(schedule)
+    assert (schedule.planned_start_date, schedule.planned_end_date, schedule.schedule_state) == original_dates
+    audit_rows = db.scalars(
+        select(ProjectLifecycleAudit).where(ProjectLifecycleAudit.project_id == project.id)
+    ).all()
+    assert len(audit_rows) == 1

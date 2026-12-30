@@ -45,6 +45,7 @@ from app.schemas.project import (
     ProjectCoordinatorAssignmentResponse,
     ProjectCoordinatorReplace,
     ProjectCreate,
+    ProjectCancellation,
     ProjectFolderResponse,
     ProjectLifecycleAuditResponse,
     ProjectMemberCreate,
@@ -188,6 +189,7 @@ def _record_project_lifecycle(
     project: Project,
     from_status: str,
     actor_user_id: uuid.UUID,
+    reason: str | None = None,
 ) -> None:
     db.add(
         ProjectLifecycleAudit(
@@ -195,6 +197,7 @@ def _record_project_lifecycle(
             from_status=from_status,
             to_status=project.status,
             actor_user_id=actor_user_id,
+            reason=reason,
             occurred_at=datetime.now(UTC),
         )
     )
@@ -1223,6 +1226,30 @@ def resume_project(
     except SQLAlchemyError:
         db.rollback()
         raise HTTPException(status_code=409, detail="Project could not be resumed") from None
+    db.refresh(project)
+    return _project_response(db, project)
+
+
+@router.post("/{project_id}/cancel", response_model=ProjectResponse)
+def cancel_project(
+    project_id: uuid.UUID,
+    body: ProjectCancellation,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> ProjectResponse:
+    """Cancel a project without deleting or rewriting its schedule or evidence."""
+    project = _lifecycle_project(db, project_id, user)
+    if project.status not in {"DRAFT", "ACTIVE", "ON_HOLD"}:
+        raise HTTPException(status_code=409, detail="Only open projects can be cancelled")
+
+    previous_status = project.status
+    project.status = "CANCELLED"
+    _record_project_lifecycle(db, project, previous_status, user.id, body.reason)
+    try:
+        db.commit()
+    except SQLAlchemyError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Project could not be cancelled") from None
     db.refresh(project)
     return _project_response(db, project)
 
