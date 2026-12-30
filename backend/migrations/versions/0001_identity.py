@@ -1,8 +1,9 @@
 """Create identity, authorization, and authentication-session tables."""
 
+import uuid
+
 from alembic import op
 import sqlalchemy as sa
-from sqlalchemy.dialects import postgresql
 
 
 revision = "0001_identity"
@@ -100,19 +101,19 @@ def upgrade() -> None:
         ),
         [
             {
-                "id": "00000000-0000-4000-8000-000000000001",
+                "id": uuid.UUID("00000000-0000-4000-8000-000000000001"),
                 "code": "ADMIN",
                 "name": "Admin",
                 "description": "Organization-wide administration.",
             },
             {
-                "id": "00000000-0000-4000-8000-000000000002",
+                "id": uuid.UUID("00000000-0000-4000-8000-000000000002"),
                 "code": "COORDINATOR",
                 "name": "Coordinator",
                 "description": "Project coordination capabilities, scoped to assigned projects.",
             },
             {
-                "id": "00000000-0000-4000-8000-000000000003",
+                "id": uuid.UUID("00000000-0000-4000-8000-000000000003"),
                 "code": "PROJECT_MEMBER",
                 "name": "Project Member",
                 "description": "Organization user who participates in projects.",
