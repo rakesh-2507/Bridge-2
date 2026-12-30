@@ -2519,6 +2519,17 @@ def download_document_version(
     if version is None:
         raise HTTPException(status_code=404, detail="Document version not found")
 
+    # Role-based download access never bypasses a deleted or foreign folder.
+    folder = db.scalar(
+        select(ProjectFolder.id).where(
+            ProjectFolder.id == document.folder_id,
+            ProjectFolder.project_id == project_id,
+            ProjectFolder.deleted_at.is_(None),
+        )
+    )
+    if folder is None:
+        raise HTTPException(status_code=404, detail="Document not found")
+
     is_admin = _has_role(db, user.id, "ADMIN")
     is_coordinator = _has_role(db, user.id, "COORDINATOR") and db.scalar(
         select(ProjectCoordinatorAssignment.id).where(
