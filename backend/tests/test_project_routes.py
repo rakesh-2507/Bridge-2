@@ -389,7 +389,8 @@ def test_coordinator_removes_member_replaces_key_person_and_allows_rejoin(api_da
         headers=headers,
     )
     assert history.status_code == 200
-    assert any(item["id"] == first.json()["id"] for item in history.json())
+    historical_member = next(item for item in history.json() if item["id"] == first.json()["id"])
+    assert historical_member["removal_reason"] == "Resource reassigned to another team member"
 
     rejoined = client.post(
         f"/api/v1/projects/{project_id}/members",

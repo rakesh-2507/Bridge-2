@@ -65,6 +65,7 @@ def _coordinator_project(db: Session, project_id: uuid.UUID, user: User) -> Proj
             ProjectCoordinatorAssignment.coordinator_user_id == user.id,
             ProjectCoordinatorAssignment.is_active.is_(True),
         )
+        .with_for_update()
     )
     if project is None or not _has_role(db, user.id, "COORDINATOR"):
         raise HTTPException(status_code=404, detail="Project not found")
@@ -364,12 +365,20 @@ def remove_project_member(
             folder_uuid = uuid.UUID(folder_key)
             replacement_member_uuid = uuid.UUID(replacement_member_key)
             replacement = db.scalar(
-                select(FolderAssignment).where(
+                select(FolderAssignment)
+                .join(ProjectMember, ProjectMember.id == FolderAssignment.project_member_id)
+                .join(User, User.id == ProjectMember.user_id)
+                .join(UserSystemRole, UserSystemRole.user_id == User.id)
+                .join(SystemRole, SystemRole.id == UserSystemRole.role_id)
+                .where(
                     FolderAssignment.project_id == project.id,
                     FolderAssignment.project_folder_id == folder_uuid,
                     FolderAssignment.project_member_id == replacement_member_uuid,
                     FolderAssignment.status == "ACTIVE",
                     FolderAssignment.is_key_person.is_(False),
+                    ProjectMember.status == "ACTIVE",
+                    User.is_active.is_(True),
+                    SystemRole.code == "PROJECT_MEMBER",
                 )
             )
             if replacement is None:
