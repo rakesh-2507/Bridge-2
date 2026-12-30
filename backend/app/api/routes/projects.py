@@ -2580,6 +2580,21 @@ def download_document_version(
     except (OSError, ValueError):
         raise HTTPException(status_code=404, detail="Document file not found") from None
 
+    # Verify the stored object before sending response headers or any file bytes.
+    digest = hashlib.sha256()
+    size_bytes = 0
+    try:
+        while chunk := stream.read(1024 * 1024):
+            digest.update(chunk)
+            size_bytes += len(chunk)
+        stream.seek(0)
+    except (OSError, ValueError):
+        stream.close()
+        raise HTTPException(status_code=409, detail="Document file failed its integrity check") from None
+    if size_bytes != version.size_bytes or digest.hexdigest() != version.sha256:
+        stream.close()
+        raise HTTPException(status_code=409, detail="Document file failed its integrity check")
+
     filename = PurePath(version.original_filename.replace("\\", "/")).name
     filename = "".join(
         character for character in filename if ord(character) >= 32 and ord(character) != 127
