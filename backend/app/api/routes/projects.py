@@ -233,7 +233,12 @@ def _project_response(db: Session, project: Project) -> ProjectResponse:
                 FolderSchedule.folder_source == "TEMPLATE",
             )
         ).all()
-        progress_percentage = calculate_project_progress(folders, schedules)
+        if schedules and all(
+            item.baseline_duration_days is not None
+            and item.baseline_duration_days > 0
+            for item in schedules
+        ):
+            progress_percentage = calculate_project_progress(folders, schedules)
     return ProjectResponse(
         id=str(project.id),
         project_code=project.project_code,

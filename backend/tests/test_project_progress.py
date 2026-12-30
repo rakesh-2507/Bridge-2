@@ -5,7 +5,10 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.services.project_progress import calculate_official_descendant_leaf_progress
+from app.services.project_progress import (
+    calculate_official_descendant_leaf_progress,
+    calculate_project_progress,
+)
 
 
 def _folder(folder_id, parent_id=None, source="TEMPLATE", deleted_at=None):
@@ -92,8 +95,6 @@ def test_project_progress_aggregates_official_leaf_folders_once_by_baseline_dura
         _schedule(deleted_leaf, 0, 100),
     ]
 
-    from app.services.project_progress import calculate_project_progress
-
     # Parent percentages, member-created folders and deleted folders are excluded.
     assert calculate_project_progress(folders, schedules) == 88
 
@@ -102,8 +103,6 @@ def test_project_progress_rejects_uninitialized_leaf_baseline():
     root, leaf = uuid.uuid4(), uuid.uuid4()
     folders = [_folder(root), _folder(leaf, root)]
     schedules = [_schedule(leaf, 50, None)]
-
-    from app.services.project_progress import calculate_project_progress
 
     with pytest.raises(ValueError, match="Baseline duration"):
         calculate_project_progress(folders, schedules)
