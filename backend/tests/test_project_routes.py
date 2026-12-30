@@ -2,7 +2,7 @@
 
 import uuid
 from collections.abc import Generator
-from datetime import UTC, timedelta
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
@@ -1424,7 +1424,8 @@ def test_project_hold_and_resume_reject_invalid_transitions(api_data) -> None:
     client, db, data = api_data
     from app.core.security import hash_password
 
-    data["coordinator"].password_hash = hash_password("Api-Test-Password-42")
+    for key in ("admin", "coordinator"):
+        data[key].password_hash = hash_password("Api-Test-Password-42")
     db.commit()
     # A Coordinator without an active project assignment cannot operate on a project.
     token = client.post(
