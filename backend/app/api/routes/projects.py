@@ -81,6 +81,27 @@ from app.services.upload_validation import UploadCandidate, UploadPolicy, valida
 
 router = APIRouter(prefix="/projects", tags=["projects"])
 
+def _folder_has_deleted_ancestor(
+    db: Session, project_id: uuid.UUID, folder_id: uuid.UUID
+) -> bool:
+    """Return whether a folder or any parent in its hierarchy is soft-deleted."""
+    ancestors = select(ProjectFolder.id, ProjectFolder.parent_folder_id).where(
+        ProjectFolder.id == folder_id,
+        ProjectFolder.project_id == project_id,
+    ).cte(name="member_folder_ancestors", recursive=True)
+    ancestors = ancestors.union(
+        select(ProjectFolder.id, ProjectFolder.parent_folder_id)
+        .join(ancestors, ProjectFolder.id == ancestors.c.parent_folder_id)
+        .where(ProjectFolder.project_id == project_id)
+    )
+    return db.scalar(
+        select(ProjectFolder.id)
+        .join(ancestors, ancestors.c.id == ProjectFolder.id)
+        .where(ProjectFolder.deleted_at.is_not(None))
+        .limit(1)
+    ) is not None
+
+
 def _member_folder_access(
     db: Session, project_id: uuid.UUID, folder_id: uuid.UUID, user: User
 ) -> tuple[Project, ProjectMember, ProjectFolder]:
@@ -109,18 +130,17 @@ def _member_folder_access(
     ):
         raise HTTPException(status_code=404, detail="Folder not found")
 
+    if _folder_has_deleted_ancestor(db, project_id, folder.id):
+        raise HTTPException(status_code=404, detail="Folder not found")
+
     ancestors = select(ProjectFolder.id, ProjectFolder.parent_folder_id).where(
         ProjectFolder.id == folder.id,
         ProjectFolder.project_id == project_id,
-        ProjectFolder.deleted_at.is_(None),
     ).cte(name="member_folder_ancestors", recursive=True)
     ancestors = ancestors.union(
         select(ProjectFolder.id, ProjectFolder.parent_folder_id)
         .join(ancestors, ProjectFolder.id == ancestors.c.parent_folder_id)
-        .where(
-            ProjectFolder.project_id == project_id,
-            ProjectFolder.deleted_at.is_(None),
-        )
+        .where(ProjectFolder.project_id == project_id)
     )
     assignment = db.scalar(
         select(FolderAssignment.id)
@@ -2521,13 +2541,12 @@ def download_document_version(
 
     # Role-based download access never bypasses a deleted or foreign folder.
     folder = db.scalar(
-        select(ProjectFolder.id).where(
+        select(ProjectFolder).where(
             ProjectFolder.id == document.folder_id,
             ProjectFolder.project_id == project_id,
-            ProjectFolder.deleted_at.is_(None),
         )
     )
-    if folder is None:
+    if folder is None or _folder_has_deleted_ancestor(db, project_id, folder.id):
         raise HTTPException(status_code=404, detail="Document not found")
 
     is_admin = _has_role(db, user.id, "ADMIN")
