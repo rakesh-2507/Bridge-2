@@ -172,7 +172,7 @@ def test_coordinator_adds_member_assigns_work_role_and_activates(api_data) -> No
     activated = client.post(f"/api/v1/projects/{project_id}/activate", headers=headers)
     assert activated.status_code == 200, activated.text
     assert activated.json()["status"] == "ACTIVE"
-    assignment = db.scalar(select(FolderAssignment).where(FolderAssignment.project_id == project_id))
+    assignment = db.scalar(select(FolderAssignment).where(FolderAssignment.project_id == uuid.UUID(project_id)))
     assert assignment is not None and assignment.is_key_person
 
 
@@ -264,7 +264,7 @@ def test_coordinator_can_add_direct_assignee_and_replace_key_person(api_data) ->
     )
     assert role.status_code == 201, role.text
     folder = db.scalar(select(ProjectFolder).where(
-        ProjectFolder.project_id == __import__("uuid").UUID(project_id)
+        ProjectFolder.project_id == uuid.UUID(project_id)
     ))
     added = client.post(
         f"/api/v1/projects/{project_id}/folders/{folder.id}/assignments",
