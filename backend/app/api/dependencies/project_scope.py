@@ -75,6 +75,25 @@ def require_project_member(project_id: str) -> Callable:
     return dependency
 
 
+def _folder_has_deleted_ancestor(db: Session, folder: ProjectFolder) -> bool:
+    """Return whether this folder or any ancestor has been soft-deleted."""
+    ancestors = select(ProjectFolder.id, ProjectFolder.parent_folder_id).where(
+        ProjectFolder.id == folder.id,
+        ProjectFolder.project_id == folder.project_id,
+    ).cte(name="scope_folder_ancestors", recursive=True)
+    ancestors = ancestors.union(
+        select(ProjectFolder.id, ProjectFolder.parent_folder_id)
+        .join(ancestors, ProjectFolder.id == ancestors.c.parent_folder_id)
+        .where(ProjectFolder.project_id == folder.project_id)
+    )
+    return db.scalar(
+        select(ProjectFolder.id)
+        .join(ancestors, ancestors.c.id == ProjectFolder.id)
+        .where(ProjectFolder.deleted_at.is_not(None))
+        .limit(1)
+    ) is not None
+
+
 def require_folder_access(folder_id: str) -> Callable:
     """Require direct or inherited folder access in an active project membership.
 
@@ -85,7 +104,7 @@ def require_folder_access(folder_id: str) -> Callable:
 
     def dependency(user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> ProjectFolder:
         folder = db.get(ProjectFolder, target_id)
-        if folder is None or folder.deleted_at is not None:
+        if folder is None or _folder_has_deleted_ancestor(db, folder):
             raise HTTPException(status_code=404, detail="Folder not found")
         membership = db.scalar(
             select(ProjectMember.id).where(
@@ -100,15 +119,11 @@ def require_folder_access(folder_id: str) -> Callable:
         ancestors = select(ProjectFolder.id, ProjectFolder.parent_folder_id).where(
             ProjectFolder.id == folder.id,
             ProjectFolder.project_id == folder.project_id,
-            ProjectFolder.deleted_at.is_(None),
         ).cte(name="folder_ancestors", recursive=True)
         ancestors = ancestors.union(
             select(ProjectFolder.id, ProjectFolder.parent_folder_id)
             .join(ancestors, ProjectFolder.id == ancestors.c.parent_folder_id)
-            .where(
-                ProjectFolder.project_id == folder.project_id,
-                ProjectFolder.deleted_at.is_(None),
-            )
+            .where(ProjectFolder.project_id == folder.project_id)
         )
         assignment_id = db.scalar(
             select(FolderAssignment.id)
@@ -133,7 +148,7 @@ def require_exact_key_person(folder_id: str) -> Callable:
 
     def dependency(user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> ProjectFolder:
         folder = db.get(ProjectFolder, target_id)
-        if folder is None or folder.deleted_at is not None:
+        if folder is None or _folder_has_deleted_ancestor(db, folder):
             raise HTTPException(status_code=404, detail="Folder not found")
         membership = db.scalar(
             select(ProjectMember.id).where(
