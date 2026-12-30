@@ -12,10 +12,10 @@ from sqlalchemy.orm import Session
 
 from app.api.dependencies.authorization import require_system_roles
 from app.api.routes.auth import get_current_user
-from app.db.dependencies import get_db
 from app.core.config import settings
-from app.models.identity import SystemRole, User, UserSystemRole
+from app.db.dependencies import get_db
 from app.models.document import Document, DocumentVersion
+from app.models.identity import SystemRole, User, UserSystemRole
 from app.models.project import (
     FolderAssignment,
     Project,
@@ -1185,7 +1185,7 @@ def upload_documents(
             })
             continue
 
-        filename = PurePath(candidate.filename.replace("\\\\", "/")).name
+        filename = PurePath(candidate.filename.replace("\\", "/")).name
         if len(filename) > 255:
             results.append({
                 "filename": candidate.filename,
@@ -1239,7 +1239,7 @@ def upload_documents(
                 "detected_mime_type": version.detected_mime_type,
                 "size_bytes": version.size_bytes,
             })
-        except (IntegrityError, OSError) as exc:
+        except (IntegrityError, OSError):
             db.rollback()
             if storage_key is not None:
                 try:

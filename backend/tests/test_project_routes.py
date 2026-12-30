@@ -802,3 +802,88 @@ def test_member_creates_and_renames_only_own_folder_in_assigned_area(api_data) -
         json={"name": "Coordinator Rename"},
     )
     assert denied.status_code == 404
+
+
+
+def test_project_member_uploads_valid_file_and_rejects_invalid_file_independently(
+    api_data, tmp_path, monkeypatch
+) -> None:
+    client, db, data = api_data
+    from app.core.config import settings
+    from app.core.security import hash_password
+    from app.models.document import Document, DocumentVersion
+    from app.models.project import ProjectFolder
+
+    monkeypatch.setattr(settings, "private_storage_path", tmp_path / "private-files")
+    for key in ("admin", "coordinator", "member"):
+        data[key].password_hash = hash_password("Api-Test-Password-42")
+    db.commit()
+
+    admin_token = client.post(
+        "/api/v1/auth/login",
+        json={"email": data["admin"].email, "password": "Api-Test-Password-42"},
+    ).json()["access_token"]
+    created = client.post(
+        "/api/v1/projects",
+        headers={"Authorization": f"Bearer {admin_token}"},
+        json={
+            "project_code": "API-UPLOAD-001",
+            "name": "Document Upload Project",
+            "template_version_id": str(data["template_version"].id),
+            "start_date": "2027-07-01",
+            "coordinator_user_id": str(data["coordinator"].id),
+        },
+    )
+    assert created.status_code == 201, created.text
+    project_id = created.json()["id"]
+
+    coordinator_token = client.post(
+        "/api/v1/auth/login",
+        json={"email": data["coordinator"].email, "password": "Api-Test-Password-42"},
+    ).json()["access_token"]
+    coordinator_headers = {"Authorization": f"Bearer {coordinator_token}"}
+    member = client.post(
+        f"/api/v1/projects/{project_id}/members",
+        headers=coordinator_headers,
+        json={"user_id": str(data["member"].id)},
+    )
+    assert member.status_code == 201, member.text
+    role = client.post(
+        f"/api/v1/projects/{project_id}/role-assignments",
+        headers=coordinator_headers,
+        json={
+            "project_member_id": member.json()["id"],
+            "template_work_role_id": str(data["work_role"].id),
+        },
+    )
+    assert role.status_code == 201, role.text
+    activated = client.post(f"/api/v1/projects/{project_id}/activate", headers=coordinator_headers)
+    assert activated.status_code == 200, activated.text
+
+    folder = db.scalar(select(ProjectFolder).where(ProjectFolder.project_id == uuid.UUID(project_id)))
+    member_token = client.post(
+        "/api/v1/auth/login",
+        json={"email": data["member"].email, "password": "Api-Test-Password-42"},
+    ).json()["access_token"]
+    response = client.post(
+        f"/api/v1/projects/{project_id}/folders/{folder.id}/documents",
+        headers={"Authorization": f"Bearer {member_token}"},
+        files=[
+            ("files", ("valid.pdf", b"%PDF-1.7\\ncontent", "application/pdf")),
+            ("files", ("blocked.exe", b"MZ executable", "application/octet-stream")),
+        ],
+    )
+
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert [item["accepted"] for item in payload["files"]] == [True, False]
+    assert payload["files"][0]["scan_status"] == "PENDING_SCAN"
+    assert payload["files"][1]["error_code"] == "FILE_TYPE_NOT_ALLOWED"
+
+    document = db.scalar(select(Document).where(Document.project_id == uuid.UUID(project_id)))
+    version = db.scalar(select(DocumentVersion).where(DocumentVersion.document_id == document.id))
+    assert document.original_uploader_id == data["member"].id
+    assert version.uploaded_by == data["member"].id
+    assert version.is_current is False
+    assert version.scan_status == "PENDING_SCAN"
+    assert (settings.private_storage_path / version.storage_key[:2] / version.storage_key).read_bytes() == b"%PDF-1.7\\ncontent"
