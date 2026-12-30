@@ -74,7 +74,7 @@ def _reject_batch(files: Sequence[UploadCandidate], code: str, message: str) -> 
 
 
 def _validate_file(file: UploadCandidate, policy: UploadPolicy) -> FileValidationResult:
-    filename = PurePath(file.filename.replace("\\\\", "/")).name
+    filename = PurePath(file.filename.replace("\\", "/")).name
     extension = PurePath(filename).suffix.lower()
     if not filename or filename in {".", ".."} or not extension:
         return _failure(file.filename, "INVALID_FILENAME", "A filename with an extension is required")

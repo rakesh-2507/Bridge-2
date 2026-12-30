@@ -90,3 +90,9 @@ def test_rejects_empty_file_and_binary_text() -> None:
 def test_path_like_filename_is_not_used_as_a_path() -> None:
     result = validate_upload_batch([candidate("../../report.pdf", b"%PDF-1.7")])
     assert result.files[0].accepted
+
+
+def test_rejects_reported_size_that_differs_from_stream() -> None:
+    file = UploadCandidate("report.pdf", 999, BytesIO(b"%PDF-1.7"))
+    result = validate_upload_batch([file])
+    assert result.files[0].error_code == "FILE_SIZE_MISMATCH"
