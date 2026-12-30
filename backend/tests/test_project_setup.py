@@ -297,7 +297,9 @@ def test_document_versions_preserve_uploader_and_promote_only_clean_current_vers
     assert first.is_current is True
     assert second.is_current is False
 
+    # Release the partial unique current-version index before promotion.
     first.is_current = False
+    db.flush()
     second.scan_status = "CLEAN"
     second.is_current = True
     db.flush()

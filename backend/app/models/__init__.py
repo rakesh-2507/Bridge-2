@@ -26,9 +26,9 @@ from app.models.project import (
 )
 
 __all__ = [
+    "AuthSession",
     "Document",
     "DocumentVersion",
-    "AuthSession",
     "FolderAssignment",
     "FolderSchedule",
     "Permission",
