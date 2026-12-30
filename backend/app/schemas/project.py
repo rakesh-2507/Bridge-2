@@ -189,3 +189,15 @@ class ProjectFolderResponse(BaseModel):
     name: str
     folder_source: str
     created_by: str | None
+
+
+class ProjectLifecycleAuditResponse(BaseModel):
+    id: str
+    project_id: str
+    from_status: str
+    to_status: str
+    actor_user_id: str
+    reason: str | None
+    occurred_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)

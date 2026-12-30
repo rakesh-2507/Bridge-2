@@ -110,6 +110,7 @@ def test_admin_creates_project_from_published_template(api_data) -> None:
 
     data["admin"].password_hash = hash_password("Api-Test-Password-42")
     data["coordinator"].password_hash = hash_password("Api-Test-Password-42")
+    data["member"].password_hash = hash_password("Api-Test-Password-42")
     db.commit()
     token = client.post(
         "/api/v1/auth/login",
@@ -1425,6 +1426,25 @@ def test_coordinator_can_hold_and_resume_project_schedule(api_data) -> None:
     resumed = client.post(f"/api/v1/projects/{project_id}/resume", headers=headers)
     assert resumed.status_code == 200, resumed.text
     assert resumed.json()["status"] == "ACTIVE"
+
+    history = client.get(f"/api/v1/projects/{project_id}/lifecycle-history", headers=headers)
+    assert history.status_code == 200, history.text
+    assert [(item["from_status"], item["to_status"]) for item in history.json()] == [
+        ("DRAFT", "ACTIVE"),
+        ("ACTIVE", "ON_HOLD"),
+        ("ON_HOLD", "ACTIVE"),
+    ]
+    assert all(item["actor_user_id"] == str(data["admin"].id) for item in history.json())
+
+    member_token = client.post(
+        "/api/v1/auth/login",
+        json={"email": data["member"].email, "password": "Api-Test-Password-42"},
+    ).json()["access_token"]
+    denied_history = client.get(
+        f"/api/v1/projects/{project_id}/lifecycle-history",
+        headers={"Authorization": f"Bearer {member_token}"},
+    )
+    assert denied_history.status_code == 404
     db.refresh(schedule)
     assert schedule.schedule_state in {"PLANNED", "AVAILABLE", "DELAYED"}
     assert schedule.paused_remaining_days is None

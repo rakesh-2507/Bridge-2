@@ -420,3 +420,23 @@ class ScheduleDependency(Base):
         CheckConstraint("lag_days >= 0", name="ck_schedule_dependency_lag"),
         Index("ix_schedule_dependencies_successor", "project_id", "successor_folder_id"),
     )
+
+
+
+class ProjectLifecycleAudit(Base):
+    __tablename__ = "project_lifecycle_audits"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id", ondelete="RESTRICT"), nullable=False)
+    from_status: Mapped[str] = mapped_column(String(20), nullable=False)
+    to_status: Mapped[str] = mapped_column(String(20), nullable=False)
+    actor_user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
+    reason: Mapped[str | None] = mapped_column(Text)
+    occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    __table_args__ = (
+        CheckConstraint("from_status IN ('DRAFT','ACTIVE','ON_HOLD','COMPLETED','CANCELLED')", name="ck_project_lifecycle_from_status"),
+        CheckConstraint("to_status IN ('DRAFT','ACTIVE','ON_HOLD','COMPLETED','CANCELLED')", name="ck_project_lifecycle_to_status"),
+        CheckConstraint("from_status <> to_status", name="ck_project_lifecycle_status_change"),
+        Index("ix_project_lifecycle_audits_project_time", "project_id", "occurred_at"),
+    )

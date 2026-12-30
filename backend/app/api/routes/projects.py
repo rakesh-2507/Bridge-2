@@ -26,6 +26,7 @@ from app.models.project import (
     Project,
     ProjectCoordinatorAssignment,
     ProjectFolder,
+    ProjectLifecycleAudit,
     ProjectMember,
     ProjectRoleAssignment,
     ProjectTemplate,
@@ -49,6 +50,7 @@ from app.schemas.project import (
     ProjectMemberLeaveResponse,
     ProjectMemberRemove,
     ProjectMemberResponse,
+    ProjectLifecycleAuditResponse,
     ProjectResponse,
     ProjectRoleAssignmentCreate,
     ProjectRoleAssignmentResponse,
@@ -179,6 +181,22 @@ def _lifecycle_project(db: Session, project_id: uuid.UUID, user: User) -> Projec
     if assignment is None or not _has_role(db, user.id, "COORDINATOR"):
         raise HTTPException(status_code=404, detail="Project not found")
     return project
+
+
+def _record_project_lifecycle(
+    db: Session,
+    project: Project,
+    from_status: str,
+    actor_user_id: uuid.UUID,
+) -> None:
+    db.add(
+        ProjectLifecycleAudit(
+            project_id=project.id,
+            from_status=from_status,
+            to_status=project.status,
+            actor_user_id=actor_user_id,
+        )
+    )
 
 
 def _project_response(db: Session, project: Project) -> ProjectResponse:
@@ -1090,6 +1108,35 @@ def set_folder_key_person(
     )
 
 
+@router.get(
+    "/{project_id}/lifecycle-history",
+    response_model=list[ProjectLifecycleAuditResponse],
+)
+def get_project_lifecycle_history(
+    project_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[ProjectLifecycleAuditResponse]:
+    project = _lifecycle_project(db, project_id, user)
+    records = db.scalars(
+        select(ProjectLifecycleAudit)
+        .where(ProjectLifecycleAudit.project_id == project.id)
+        .order_by(ProjectLifecycleAudit.occurred_at, ProjectLifecycleAudit.id)
+    ).all()
+    return [
+        ProjectLifecycleAuditResponse(
+            id=str(item.id),
+            project_id=str(item.project_id),
+            from_status=item.from_status,
+            to_status=item.to_status,
+            actor_user_id=str(item.actor_user_id),
+            reason=item.reason,
+            occurred_at=item.occurred_at,
+        )
+        for item in records
+    ]
+
+
 @router.post("/{project_id}/hold", response_model=ProjectResponse)
 def hold_project(
     project_id: uuid.UUID,
@@ -1114,11 +1161,13 @@ def hold_project(
     if any(item.schedule_state == "PAUSED" for item in schedules):
         raise HTTPException(status_code=409, detail="Project schedule is already partially paused")
 
+    previous_status = project.status
     for schedule in schedules:
         schedule.paused_remaining_days = max(0, (schedule.planned_end_date - today).days + 1)
         schedule.paused_at = now
         schedule.schedule_state = "PAUSED"
     project.status = "ON_HOLD"
+    _record_project_lifecycle(db, project, previous_status, user.id)
     try:
         db.commit()
     except SQLAlchemyError:
@@ -1139,6 +1188,7 @@ def resume_project(
     if project.status != "ON_HOLD":
         raise HTTPException(status_code=409, detail="Only projects on hold can be resumed")
 
+    previous_status = project.status
     today = datetime.now(UTC).date()
     schedules = db.scalars(
         select(FolderSchedule)
@@ -1166,6 +1216,7 @@ def resume_project(
         schedule.paused_at = None
     project.calculated_end_date = max(item.planned_end_date for item in schedules)
     project.status = "ACTIVE"
+    _record_project_lifecycle(db, project, previous_status, user.id)
     try:
         db.commit()
     except SQLAlchemyError:
@@ -1182,8 +1233,11 @@ def activate_project_endpoint(
     db: Session = Depends(get_db),
 ) -> ProjectResponse:
     project = _lifecycle_project(db, project_id, user)
+    previous_status = project.status
     try:
         activate_project(db, project.id)
+        if project.status != previous_status:
+            _record_project_lifecycle(db, project, previous_status, user.id)
         db.commit()
     except ProjectSetupError as exc:
         db.rollback()
