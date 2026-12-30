@@ -1349,6 +1349,37 @@ def update_folder_progress(
 
 
 @router.get(
+    "/{project_id}/folders/{folder_id}/progress",
+    response_model=FolderProgressResponse,
+)
+def get_folder_progress(
+    project_id: uuid.UUID,
+    folder_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> FolderProgressResponse:
+    project, _member, folder = _member_folder_access(db, project_id, folder_id, user)
+    if folder.folder_source != "TEMPLATE":
+        raise HTTPException(status_code=404, detail="Official folder progress not found")
+    schedule = db.scalar(
+        select(FolderSchedule).where(
+            FolderSchedule.project_id == project.id,
+            FolderSchedule.project_folder_id == folder.id,
+        )
+    )
+    if schedule is None:
+        raise HTTPException(status_code=404, detail="Official folder progress not found")
+    return FolderProgressResponse(
+        project_id=str(project.id),
+        project_folder_id=str(folder.id),
+        percentage=schedule.progress_percentage,
+        note=schedule.progress_note,
+        updated_by=str(schedule.progress_updated_by) if schedule.progress_updated_by else None,
+        updated_at=schedule.progress_updated_at,
+    )
+
+
+@router.get(
     "/{project_id}/folders/{folder_id}/progress-history",
     response_model=list[FolderProgressAuditResponse],
 )
