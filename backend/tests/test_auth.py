@@ -1,4 +1,5 @@
 from collections.abc import Generator
+from datetime import UTC, datetime
 
 import pytest
 from fastapi import HTTPException
@@ -262,3 +263,89 @@ def test_permission_dependency_requires_all_assigned_permissions(
     test_db.add(SystemRolePermission(role_id=role.id, permission_id=permission.id))
     test_db.commit()
     assert require_permissions("users.create")(user=admin_user, db=test_db) is admin_user
+
+
+def test_list_sessions_marks_current_session_and_hides_revoked(
+    client: TestClient, admin_user: User, test_db: Session
+) -> None:
+    first = _login(client)
+    first_session = test_db.scalar(
+        select(AuthSession).where(AuthSession.user_id == admin_user.id)
+    )
+    assert first_session is not None
+    first_session_id = first_session.id
+
+    second = _login(client)
+    headers = {"Authorization": f"Bearer {second['access_token']}"}
+    response = client.get("/api/v1/auth/sessions", headers=headers)
+    assert response.status_code == 200
+    sessions = response.json()
+    assert len(sessions) == 2
+    current = [item for item in sessions if item["is_current"]]
+    assert len(current) == 1
+    assert current[0]["id"] != str(first_session_id)
+    assert all("refresh_token_hash" not in item for item in sessions)
+
+    first_session.revoked_at = datetime.now(UTC)
+    test_db.commit()
+    response = client.get("/api/v1/auth/sessions", headers=headers)
+    assert response.status_code == 200
+    assert len(response.json()) == 1
+
+
+def test_revoke_session_only_allows_own_session(
+    client: TestClient, admin_user: User, test_db: Session
+) -> None:
+    first = _login(client)
+    first_session = test_db.scalar(
+        select(AuthSession).where(AuthSession.user_id == admin_user.id)
+    )
+    assert first_session is not None
+
+    second = _login(client)
+    second_headers = {"Authorization": f"Bearer {second['access_token']}"}
+    revoked = client.delete(
+        f"/api/v1/auth/sessions/{first_session.id}", headers=second_headers
+    )
+    assert revoked.status_code == 204
+    assert client.get(
+        "/api/v1/auth/me",
+        headers={"Authorization": f"Bearer {first['access_token']}"},
+    ).status_code == 401
+    assert client.get("/api/v1/auth/me", headers=second_headers).status_code == 200
+
+    other_user = User(
+        full_name="Other User",
+        email="other@example.test",
+        password_hash=hash_password("Correct-Horse-Battery-42"),
+        is_active=True,
+    )
+    test_db.add(other_user)
+    test_db.commit()
+    foreign_attempt = client.delete(
+        f"/api/v1/auth/sessions/{first_session.id}", headers=second_headers
+    )
+    assert foreign_attempt.status_code == 404
+
+
+def test_revoke_others_preserves_current_session(
+    client: TestClient, admin_user: User, test_db: Session
+) -> None:
+    first = _login(client)
+    second = _login(client)
+    headers = {"Authorization": f"Bearer {second['access_token']}"}
+
+    response = client.post("/api/v1/auth/sessions/revoke-others", headers=headers)
+    assert response.status_code == 204
+    assert client.get("/api/v1/auth/me", headers=headers).status_code == 200
+    assert client.get(
+        "/api/v1/auth/me",
+        headers={"Authorization": f"Bearer {first['access_token']}"},
+    ).status_code == 401
+    active_sessions = test_db.scalars(
+        select(AuthSession).where(
+            AuthSession.user_id == admin_user.id,
+            AuthSession.revoked_at.is_(None),
+        )
+    ).all()
+    assert len(active_sessions) == 1

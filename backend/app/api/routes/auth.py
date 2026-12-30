@@ -291,3 +291,83 @@ def change_password(
     _clear_refresh_cookie(response)
     response.status_code = status.HTTP_204_NO_CONTENT
     return response
+
+
+@router.get("/sessions")
+def list_sessions(
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[dict[str, object]]:
+    """List the caller's unexpired, non-revoked authentication sessions."""
+    now = datetime.now(UTC)
+    sessions = db.scalars(
+        select(AuthSession)
+        .where(
+            AuthSession.user_id == user.id,
+            AuthSession.revoked_at.is_(None),
+            AuthSession.expires_at > now,
+        )
+        .order_by(AuthSession.created_at.desc())
+    ).all()
+    current_session_id = getattr(request.state, "auth_session_id", None)
+    return [
+        {
+            "id": str(session.id),
+            "created_at": _as_utc(session.created_at).isoformat(),
+            "last_used_at": (
+                _as_utc(session.last_used_at).isoformat()
+                if session.last_used_at is not None
+                else None
+            ),
+            "expires_at": _as_utc(session.expires_at).isoformat(),
+            "user_agent": session.user_agent,
+            "ip_address": session.ip_address,
+            "is_current": session.id == current_session_id,
+        }
+        for session in sessions
+    ]
+
+
+@router.delete("/sessions/{session_id}", status_code=status.HTTP_204_NO_CONTENT)
+def revoke_session(
+    session_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> Response:
+    """Revoke one session belonging to the authenticated user."""
+    session = db.scalar(
+        select(AuthSession).where(
+            AuthSession.id == session_id,
+            AuthSession.user_id == user.id,
+        )
+    )
+    if session is None:
+        raise HTTPException(status_code=404, detail="Session not found")
+    if session.revoked_at is None:
+        session.revoked_at = datetime.now(UTC)
+        db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post("/sessions/revoke-others", status_code=status.HTTP_204_NO_CONTENT)
+def revoke_other_sessions(
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> Response:
+    """Revoke every other active session while preserving this session."""
+    current_session_id = getattr(request.state, "auth_session_id", None)
+    if current_session_id is None:
+        raise _unauthorized()
+    db.execute(
+        update(AuthSession)
+        .where(
+            AuthSession.user_id == user.id,
+            AuthSession.id != current_session_id,
+            AuthSession.revoked_at.is_(None),
+        )
+        .values(revoked_at=datetime.now(UTC))
+    )
+    db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
