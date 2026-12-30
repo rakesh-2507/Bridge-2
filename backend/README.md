@@ -18,3 +18,34 @@ FastAPI + SQLAlchemy 2 + PostgreSQL.
 - GET /api/v1/health/ready — readiness check (verifies PostgreSQL connectivity)
 
 The initial commit establishes configuration, database connectivity, API routing, CORS and a smoke test. Domain models and Alembic migrations will be added in reviewed feature slices; draft schema decisions are not silently treated as final.
+
+
+## Document retention purge
+
+Soft-deleted document bytes are retained for 90 days. Run the one-shot purge command
+once per day; it removes eligible private-storage objects and commits the corresponding
+`bytes_deleted_at` markers while preserving document/version metadata.
+
+From the backend directory:
+
+```powershell
+.\.venv\Scripts\python.exe -m app.commands.purge_expired_documents
+```
+
+The command exits with code 0 when the pass completes without storage failures and
+code 1 when one or more objects need retrying (or the command encounters an
+unhandled database/configuration error). Missing objects are treated as already
+purged, so reruns are safe.
+
+### Windows Task Scheduler
+
+Create a daily task (for example, 2:00 AM) with:
+
+- **Program/script:** the full path to `backend\.venv\Scripts\python.exe`
+- **Add arguments:** `-m app.commands.purge_expired_documents`
+- **Start in:** the full path to the `backend` directory
+
+Run it under the same service account/environment that can access the configured
+PostgreSQL database and private storage directory. Configure Task Scheduler to retry
+on a non-zero exit code. Do not run the task concurrently on multiple machines unless
+the database supports row-level `SKIP LOCKED` locking.
