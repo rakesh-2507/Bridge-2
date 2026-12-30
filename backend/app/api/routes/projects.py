@@ -1454,6 +1454,7 @@ def update_folder_progress(
         raise HTTPException(status_code=404, detail="Project not found")
     if project.status != "ACTIVE":
         raise HTTPException(status_code=409, detail="Progress can only be updated in active projects")
+    _ensure_folder_not_overdue(db, project.id, folder.id)
     if folder.folder_source != "TEMPLATE":
         raise HTTPException(status_code=403, detail="Member-created folders do not have official progress")
     has_official_children = db.scalar(
@@ -1621,6 +1622,7 @@ def create_member_folder(
     project, _member, parent = _member_folder_access(db, project_id, parent_id, user)
     if project.status != "ACTIVE":
         raise HTTPException(status_code=409, detail="Member folders can only be created in active projects")
+    _ensure_folder_not_overdue(db, project.id, parent.id)
 
     next_order = db.scalar(
         select(func.coalesce(func.max(ProjectFolder.sort_order), 0)).where(
@@ -1663,6 +1665,7 @@ def rename_member_folder(
     project, _member, folder = _member_folder_access(db, project_id, folder_id, user)
     if project.status != "ACTIVE":
         raise HTTPException(status_code=409, detail="Folders cannot be renamed in the current project state")
+    _ensure_folder_not_overdue(db, project.id, folder.id)
     if folder.folder_source != "MEMBER_CREATED" or folder.created_by != user.id:
         raise HTTPException(status_code=403, detail="Only the creator may rename a member-created folder")
     folder.name = body.name
@@ -1690,6 +1693,7 @@ def upload_documents(
     project, _member, folder = _member_folder_access(db, project_id, folder_id, user)
     if project.status != "ACTIVE":
         raise HTTPException(status_code=409, detail="Documents can only be uploaded to active projects")
+    _ensure_folder_not_overdue(db, project.id, folder.id)
 
     candidates: list[UploadCandidate] = []
     for upload in files:
@@ -1825,6 +1829,7 @@ def upload_document_version(
             status_code=409,
             detail="Document versions can only be uploaded to active projects",
         )
+    _ensure_folder_not_overdue(db, project.id, document.folder_id)
 
     try:
         file.file.seek(0, 2)
@@ -1942,6 +1947,7 @@ def rename_document(
         raise HTTPException(
             status_code=409, detail="Documents can only be renamed in active projects"
         )
+    _ensure_folder_not_overdue(db, project.id, document.folder_id)
     if document.original_uploader_id != user.id:
         raise HTTPException(status_code=404, detail="Document not found")
 
@@ -1990,6 +1996,7 @@ def soft_delete_document(
         raise HTTPException(
             status_code=409, detail="Documents can only be deleted in active projects"
         )
+    _ensure_folder_not_overdue(db, project.id, document.folder_id)
     if document.original_uploader_id != user.id:
         raise HTTPException(status_code=404, detail="Document not found")
 
