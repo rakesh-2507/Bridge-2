@@ -1853,9 +1853,15 @@ def test_admin_can_manage_project_lifecycle(api_data) -> None:
         },
     )
     assert role.status_code == 201, role.text
-    # Admin may activate any project, matching Admin hold/resume lifecycle access.
+    # Activation is restricted to the assigned Coordinator, not the Admin.
     configure_project_test_schedules(db, uuid.UUID(project_id))
-    activated = client.post(f"/api/v1/projects/{project_id}/activate", headers=headers)
+    admin_activation = client.post(f"/api/v1/projects/{project_id}/activate", headers=headers)
+    assert admin_activation.status_code == 404, admin_activation.text
+
+    activated = client.post(
+        f"/api/v1/projects/{project_id}/activate",
+        headers=coordinator_headers,
+    )
     assert activated.status_code == 200, activated.text
     assert activated.json()["status"] == "ACTIVE"
 
@@ -1901,7 +1907,11 @@ def test_admin_can_manage_project_lifecycle(api_data) -> None:
         ("ACTIVE", "ON_HOLD"),
         ("ON_HOLD", "ACTIVE"),
     ]
-    assert all(item["actor_user_id"] == str(data["admin"].id) for item in history.json())
+    assert [item["actor_user_id"] for item in history.json()] == [
+        str(data["coordinator"].id),
+        str(data["admin"].id),
+        str(data["admin"].id),
+    ]
 
 
 
