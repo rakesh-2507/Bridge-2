@@ -40,6 +40,20 @@ export function getProjectDocuments(token: string, projectId: string): Promise<P
   return projectRequest(token, projectId, "/documents");
 }
 
+export type ProjectUserOption = {
+  id: string;
+  full_name: string;
+  email: string;
+};
+
+export function searchProjectMemberCandidates(
+  token: string,
+  projectId: string,
+  query: string,
+): Promise<ProjectUserOption[]> {
+  return projectRequest(token, projectId, `/members/search?q=${encodeURIComponent(query)}`);
+}
+
 export function getProjectMembers(token: string, projectId: string): Promise<ProjectMember[]> {
   return projectRequest(token, projectId, "/members");
 }
