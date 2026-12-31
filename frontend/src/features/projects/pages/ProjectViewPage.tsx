@@ -6,6 +6,7 @@ import { getProjectFolders, getProjectDocuments, getProjectMembers, addProjectMe
 import PageContext from "../../../shared/components/PageContext";
 import StatusPill from "../../../shared/components/StatusPill";
 import FolderAssignmentManager from "../components/FolderAssignmentManager";
+import FolderAssignmentHistory from "../components/FolderAssignmentHistory";
 import MembershipRequestReview from "../components/MembershipRequestReview";
 
 export default function ProjectViewPage({ token, projects, projectsLoading, user }: { token: string; projects: Project[]; projectsLoading: boolean; user: User }) {
@@ -123,7 +124,7 @@ export default function ProjectViewPage({ token, projects, projectsLoading, user
               <div className="folder-main"><strong>{folder.name}</strong><small>{folder.folder_source === "TEMPLATE" ? "Official folder" : "Project folder"} · {folder.assignments.length} assignment{folder.assignments.length === 1 ? "" : "s"}{folder.assignments.some(item => item.is_key_person) ? " · Key Person assigned" : ""}</small></div>
               <div className="folder-progress"><strong>{folder.schedule ? String(folder.schedule.progress_percentage) + "%" : "—"}</strong>{folder.schedule && <div className="progress-track"><div className="progress-value" style={{ width: String(folder.schedule.progress_percentage) + "%" }} /></div>}</div>
             </div>
-            {project.coordinator_user_id === user.id && <FolderAssignmentManager token={token} projectId={projectId} folder={folder} members={members} onChanged={async () => { setFolders(await getProjectFolders(token, projectId)); }} />}
+            {project.coordinator_user_id === user.id && <><FolderAssignmentManager token={token} projectId={projectId} folder={folder} members={members} onChanged={async () => { setFolders(await getProjectFolders(token, projectId)); }} /><FolderAssignmentHistory token={token} projectId={projectId} folderId={folder.id} /></>}
           </div>)}
         </div> : <div className="panel-empty">No folders are available in this project.</div>}
       </section>
