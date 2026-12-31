@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { NavLink, Route, Routes, useNavigate } from "react-router-dom";
-import { getDashboardSummary, getNotifications, getUnreadNotificationCount, markNotificationRead, markAllNotificationsRead, type DashboardSummary, type NotificationItem } from "./api";
+import { getDashboardSummary, type DashboardSummary } from "./api";
+import NotificationCenter from "./features/notifications/components/NotificationCenter";
 import { useAuth } from "./features/auth/AuthProvider";
 import { getProjects } from "./features/projects/api/projectApi";
 import type { Project } from "./features/projects/types";
@@ -32,10 +33,6 @@ export default function App() {
   const [dashboardError, setDashboardError] = useState("");
   const [loading, setLoading] = useState(true);
   const [projectsError, setProjectsError] = useState("");
-  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
-  const [unreadCount, setUnreadCount] = useState(0);
-  const [notificationsOpen, setNotificationsOpen] = useState(false);
-  const [notificationsError, setNotificationsError] = useState("");
   const loadDashboard = useCallback(async (accessToken: string) => {
     setDashboardLoading(true);
     setDashboardError("");
@@ -60,59 +57,22 @@ export default function App() {
     }
   }, []);
 
-  const loadNotifications = useCallback(async (accessToken: string) => {
-    try {
-      const [result, unread] = await Promise.all([
-        getNotifications(accessToken),
-        getUnreadNotificationCount(accessToken),
-      ]);
-      setNotifications(result.items);
-      setUnreadCount(unread);
-      setNotificationsError("");
-    } catch (reason) {
-      setNotificationsError(reason instanceof Error ? reason.message : "Could not load notifications");
-    }
-  }, []);
-
   useEffect(() => {
     if (!token) return;
     void loadWorkspace(token);
     void loadDashboard(token);
-    void loadNotifications(token);
-  }, [token, loadWorkspace, loadDashboard, loadNotifications]);
-
-  async function handleNotificationClick(item: NotificationItem) {
-    if (!item.is_read) {
-      try {
-        await markNotificationRead(token, item.id);
-        setNotifications(current => current.map(notification => notification.id === item.id ? { ...notification, is_read: true } : notification));
-        setUnreadCount(count => Math.max(0, count - 1));
-      } catch (reason) {
-        setNotificationsError(reason instanceof Error ? reason.message : "Could not update notification");
-      }
-    }
-  }
-
-  async function handleMarkAllRead() {
-    try {
-      await markAllNotificationsRead(token);
-      setNotifications(current => current.map(item => ({ ...item, is_read: true })));
-      setUnreadCount(0);
-    } catch (reason) {
-      setNotificationsError(reason instanceof Error ? reason.message : "Could not update notifications");
-    }
-  }
+  }, [token, loadWorkspace, loadDashboard]);
 
   if (authStatus === "loading") return <div className="boot-screen"><div className="brand-mark">B</div><span>Loading Bridge workspace…</span></div>;
   if (!user || !token) return <LoginPage onLogin={login} />;
 
   return (
     <div className="app-shell">
-      <header className="topbar"><div className="topbar-left"><div className="brand topbar-brand" title="Bridge 2.0"><div className="brand-mark">B</div></div></div><div className="topbar-right"><div className="notification-wrap"><button className={"notification-button" + (notificationsOpen ? " is-open" : "")} onClick={() => { const next = !notificationsOpen; setNotificationsOpen(next); if (next) void loadNotifications(token); }} title="Notifications" aria-label={`Notifications, ${unreadCount} unread`} aria-expanded={notificationsOpen}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4" /></svg>{unreadCount > 0 && <span className="notification-count">{unreadCount > 99 ? "99+" : unreadCount}</span>}</button>{notificationsOpen && <div className="notification-panel"><div className="notification-panel-head"><strong>Notifications</strong>{unreadCount > 0 && <button onClick={() => void handleMarkAllRead()}>Mark all read</button>}</div>{notificationsError && <p className="notification-error">{notificationsError}</p>}{notifications.length ? <div className="notification-list">{notifications.map(item => <button key={item.id} className={"notification-item" + (item.is_read ? "" : " unread")} onClick={() => void handleNotificationClick(item)}><span className="notification-item-title">{item.title}</span><span className="notification-item-message">{item.message}</span><time>{new Date(item.created_at).toLocaleString()}</time></button>)}</div> : !notificationsError && <div className="notification-empty">You’re all caught up.</div>}</div>}</div><span className="status-dot" /> <span>Connected</span><span className="topbar-divider" /><span className="topbar-email">{user.email}</span></div></header>
+      <header className="topbar"><div className="topbar-left"><div className="brand topbar-brand" title="Bridge 2.0"><div className="brand-mark">B</div></div></div><div className="topbar-right"><NotificationCenter token={token} /><span className="status-dot" /> <span>Connected</span><span className="topbar-divider" /><span className="topbar-email">{user.email}</span></div></header>
       <div className="workspace-body">
         <aside className="sidebar" aria-label="Main navigation">
           <nav aria-label="Workspace">{navigation.map(item => <NavLink key={item.path} to={item.path} end={item.path === "/"} title={item.label} aria-label={item.label} className={({ isActive }) => "nav-link" + (isActive ? " active" : "")}><span className="nav-icon" aria-hidden="true">{item.icon}</span><span className="nav-text">{item.label}</span></NavLink>)}</nav>
-          <div className="sidebar-bottom"><div className="avatar" title={user.full_name} aria-label={user.full_name}>{user.full_name.slice(0, 1).toUpperCase()}</div><button className="logout-button" onClick={() => { void logout(); setProjects([]); setDashboard(null); setDashboardLoading(true); setNotifications([]); setUnreadCount(0); setNotificationsOpen(false); }} title="Sign out" aria-label="Sign out">↪</button></div>
+          <div className="sidebar-bottom"><div className="avatar" title={user.full_name} aria-label={user.full_name}>{user.full_name.slice(0, 1).toUpperCase()}</div><button className="logout-button" onClick={() => { void logout(); setProjects([]); setDashboard(null); setDashboardLoading(true); }} title="Sign out" aria-label="Sign out">↪</button></div>
         </aside>
         <main className="main-area">
         <Routes>
