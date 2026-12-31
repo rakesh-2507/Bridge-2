@@ -41,6 +41,7 @@ def client(
 ) -> Generator[TestClient, None, None]:
     monkeypatch.setattr(settings, "jwt_secret_key", "test-only-secret-key-that-is-long-enough")
     monkeypatch.setattr(settings, "app_env", "development")
+    monkeypatch.setattr(settings, "enable_dev_notification_seed", True)
 
     def override_get_db() -> Generator[Session, None, None]:
         yield test_db
