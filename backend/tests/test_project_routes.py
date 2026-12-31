@@ -145,6 +145,88 @@ def test_admin_creates_project_from_published_template(api_data) -> None:
     assert coordinator_notice.project_id == uuid.UUID(result["id"])
 
 
+def test_roleless_users_can_be_project_coordinator_and_member(api_data) -> None:
+    client, db, data = api_data
+    from app.core.security import hash_password
+
+    data["admin"].password_hash = hash_password("Api-Test-Password-42")
+    db.commit()
+    admin_login = client.post(
+        "/api/v1/auth/login",
+        json={"email": data["admin"].email, "password": "Api-Test-Password-42"},
+    )
+    admin_headers = {"Authorization": f"Bearer {admin_login.json()['access_token']}"}
+
+    coordinator_created = client.post(
+        "/api/v1/admin/users",
+        headers=admin_headers,
+        json={
+            "full_name": "Roleless Coordinator",
+            "email": "roleless-coordinator@example.test",
+            "password": "Api-Test-Password-42",
+        },
+    )
+    member_created = client.post(
+        "/api/v1/admin/users",
+        headers=admin_headers,
+        json={
+            "full_name": "Roleless Member",
+            "email": "roleless-member@example.test",
+            "password": "Api-Test-Password-42",
+        },
+    )
+    assert coordinator_created.status_code == 201
+    assert member_created.status_code == 201
+    assert coordinator_created.json()["system_roles"] == []
+    assert member_created.json()["system_roles"] == []
+
+    project_response = client.post(
+        "/api/v1/projects",
+        headers=admin_headers,
+        json={
+            "project_code": "ROLELESS-001",
+            "name": "Roleless Project",
+            "template_version_id": str(data["template_version"].id),
+            "start_date": "2027-03-01",
+            "coordinator_user_id": coordinator_created.json()["id"],
+        },
+    )
+    assert project_response.status_code == 201, project_response.text
+    project_id = project_response.json()["id"]
+
+    coordinator_login = client.post(
+        "/api/v1/auth/login",
+        json={"email": "roleless-coordinator@example.test", "password": "Api-Test-Password-42"},
+    )
+    coordinator_headers = {"Authorization": f"Bearer {coordinator_login.json()['access_token']}"}
+    added = client.post(
+        f"/api/v1/projects/{project_id}/members",
+        headers=coordinator_headers,
+        json={"user_id": member_created.json()["id"]},
+    )
+    assert added.status_code == 201, added.text
+
+    assigned = client.post(
+        f"/api/v1/projects/{project_id}/role-assignments",
+        headers=coordinator_headers,
+        json={
+            "project_member_id": added.json()["id"],
+            "template_work_role_id": str(data["work_role"].id),
+        },
+    )
+    assert assigned.status_code == 201, assigned.text
+    assert db.scalar(
+        select(UserSystemRole).where(
+            UserSystemRole.user_id == uuid.UUID(coordinator_created.json()["id"])
+        )
+    ) is None
+    assert db.scalar(
+        select(UserSystemRole).where(
+            UserSystemRole.user_id == uuid.UUID(member_created.json()["id"])
+        )
+    ) is None
+
+
 def test_coordinator_adds_member_assigns_work_role_and_activates(api_data) -> None:
     client, db, data = api_data
     from app.core.security import hash_password
