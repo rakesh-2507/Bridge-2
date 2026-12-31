@@ -94,7 +94,7 @@ export default function TemplateViewPage({ token }: { token: string }) {
         </div>
         <div className="template-view-actions">
           <span className="template-version-summary">{version?.status === "DRAFT" ? "Draft setup" : version?.status === "ARCHIVED" ? "Archived template" : "Published template"}</span>
-          <button type="button" className="templates-secondary-button" disabled={busy} onClick={() => void runAction(() => setTemplateActive(token, template.id, !template.is_active), template.is_active ? "Template deactivated." : "Template activated.")}>{template.is_active ? "Deactivate" : "Activate"}</button>
+          <button type="button" className="templates-secondary-button" disabled={busy || (!template.is_active && !template.versions.some(item => item.status === "PUBLISHED"))} title={!template.is_active && !template.versions.some(item => item.status === "PUBLISHED") ? "Finish creating the template before activating it." : undefined} onClick={() => void runAction(() => setTemplateActive(token, template.id, !template.is_active), template.is_active ? "Template deactivated." : "Template activated.")}>{template.is_active ? "Deactivate" : "Activate"}</button>
           {version?.status === "PUBLISHED" && <button type="button" className="templates-secondary-button template-archive-button" disabled={busy || template.is_active} title={template.is_active ? "Deactivate the template before archiving it." : "Archive this published template"} onClick={() => void runAction(() => archiveTemplateVersion(token, template.id, version.id), "Template archived.")}>Archive</button>}
         </div>
       </section>
@@ -103,7 +103,7 @@ export default function TemplateViewPage({ token }: { token: string }) {
           <div className="dashboard-panel-heading"><div><h2>Folder hierarchy</h2><p>{version.folders.length} folders · {version.work_roles.length} work roles</p></div></div>
           {folders.length ? <div className="template-folder-tree">
             {folders.map(({ folder, depth, hasChildren }) => {
-              return <article key={folder.id} className={"template-tree-row template-tree-card " + (depth ? "is-child" : "is-parent")} style={{ "--folder-depth": depth } as React.CSSProperties}>
+              return <article key={folder.id} className={"template-tree-row template-tree-card " + (depth ? "is-child" : "is-parent")} style={{ marginLeft: depth * 18 }}>
                 <span className="template-tree-branch">{depth ? "↳" : "▰"}</span>
                 <div className="template-tree-details"><strong>{folder.name}</strong><small>{folder.description || (depth ? "Subfolder" : "Top-level folder")}</small></div>
                 <span className="template-tree-kind">{depth ? "Subfolder" : "Parent folder"}</span>
