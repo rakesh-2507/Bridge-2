@@ -2777,6 +2777,11 @@ def test_membership_leave_and_rejoin_requests_preserve_membership_cycles(api_dat
     )
     assert leave.status_code == 201, leave.text
     assert leave.json()["status"] == "PENDING"
+    leave_notice = db.scalar(select(Notification).where(
+        Notification.recipient_user_id == data["coordinator"].id,
+        Notification.event_type == "PROJECT_MEMBER_LEAVE_REQUESTED",
+    ))
+    assert leave_notice is not None
     own_requests = client.get(
         f"/api/v1/projects/{project_id}/members/me/membership-requests",
         headers=member_headers,
@@ -2803,6 +2808,11 @@ def test_membership_leave_and_rejoin_requests_preserve_membership_cycles(api_dat
     )
     assert approved_leave.status_code == 200, approved_leave.text
     assert approved_leave.json()["status"] == "APPROVED"
+    decision_notice = db.scalar(select(Notification).where(
+        Notification.recipient_user_id == data["member"].id,
+        Notification.event_type == "PROJECT_MEMBER_LEAVE_APPROVED",
+    ))
+    assert decision_notice is not None
     old_member = db.get(ProjectMember, uuid.UUID(original_member_id))
     assert old_member is not None and old_member.status == "LEFT"
     assert old_member.left_at is not None
