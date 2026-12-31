@@ -2732,7 +2732,7 @@ def test_project_reopen_supports_reset_and_preserve_progress(api_data) -> None:
 def test_membership_leave_and_rejoin_requests_preserve_membership_cycles(api_data) -> None:
     client, db, data = api_data
     from app.core.security import hash_password
-    from app.models.project import ProjectMemberRequest
+    from app.models.project import Project, ProjectMemberRequest
 
     for key in ("admin", "coordinator", "member"):
         data[key].password_hash = hash_password("Api-Test-Password-42")
@@ -2758,6 +2758,10 @@ def test_membership_leave_and_rejoin_requests_preserve_membership_cycles(api_dat
     })
     assert created.status_code == 201, created.text
     project_id = created.json()["id"]
+    project = db.get(Project, uuid.UUID(project_id))
+    assert project is not None
+    project.status = "ACTIVE"
+    db.commit()
     added = client.post(
         f"/api/v1/projects/{project_id}/members",
         headers=coordinator_headers,
@@ -2773,6 +2777,12 @@ def test_membership_leave_and_rejoin_requests_preserve_membership_cycles(api_dat
     )
     assert leave.status_code == 201, leave.text
     assert leave.json()["status"] == "PENDING"
+    own_requests = client.get(
+        f"/api/v1/projects/{project_id}/members/me/membership-requests",
+        headers=member_headers,
+    )
+    assert own_requests.status_code == 200, own_requests.text
+    assert own_requests.json()[0]["id"] == leave.json()["id"]
     duplicate = client.post(
         f"/api/v1/projects/{project_id}/members/me/leave-requests",
         headers=member_headers,
