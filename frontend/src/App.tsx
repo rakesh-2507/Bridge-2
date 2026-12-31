@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
-import { NavLink, Route, Routes } from "react-router-dom";
+import { NavLink, Route, Routes, useNavigate } from "react-router-dom";
 import { getDashboardSummary, getNotifications, getUnreadNotificationCount, markNotificationRead, markAllNotificationsRead, login, logout, refreshSession, type DashboardSummary, type NotificationItem, type User } from "./api";
 import { getProjects } from "./features/projects/api/projectApi";
 import type { Project } from "./features/projects/types";
 import PageContext from "./shared/components/PageContext";
 import ProjectsPage from "./features/projects/pages/ProjectsPage";
 import ProjectViewPage from "./features/projects/pages/ProjectViewPage";
+import ProjectCreatePage from "./features/projects/pages/ProjectCreatePage";
 import OverviewPage from "./features/dashboard/pages/OverviewPage";
 import LoginPage from "./features/auth/pages/LoginPage";
 
@@ -22,6 +23,7 @@ function PlaceholderPage({ title }: { title: string }) {
 }
 
 export default function App() {
+  const navigate = useNavigate();
   const [token, setToken] = useState("");
   const [user, setUser] = useState<User | null>(null);
   const [projects, setProjects] = useState<Project[]>([]);
@@ -152,7 +154,8 @@ export default function App() {
         <main className="main-area">
         <Routes>
           <Route path="/" element={<OverviewPage user={user} summary={dashboard} loading={dashboardLoading} error={dashboardError} onRetry={() => void loadDashboard(token)} />} />
-          <Route path="/projects" element={<ProjectsPage projects={projects} loading={loading} error={projectsError} onRetry={() => void loadWorkspace(token)} />} />
+          <Route path="/projects" element={<ProjectsPage projects={projects} loading={loading} error={projectsError} onRetry={() => void loadWorkspace(token)} isAdmin={user.system_roles.includes("ADMIN")} onCreate={() => navigate("/projects/create")} />} />
+          <Route path="/projects/create" element={user.system_roles.includes("ADMIN") ? <ProjectCreatePage token={token} onCreated={() => void loadWorkspace(token)} /> : <PlaceholderPage title="Access restricted" />} />
           <Route path="/projects/:projectId" element={<ProjectViewPage token={token} projects={projects} projectsLoading={loading} user={user} />} />
           <Route path="/templates" element={<PlaceholderPage title="Templates" />} />
           <Route path="/team" element={<PlaceholderPage title="Team" />} />
