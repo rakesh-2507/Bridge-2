@@ -81,3 +81,47 @@ export async function getProjects(token: string): Promise<Project[]> {
 export function apiBaseUrl(): string {
   return API_BASE;
 }
+
+
+export type NotificationItem = {
+  id: string;
+  event_type: string;
+  title: string;
+  message: string;
+  project_id: string | null;
+  is_read: boolean;
+  created_at: string;
+};
+
+export async function getNotifications(token: string): Promise<{ items: NotificationItem[]; total: number }> {
+  const response = await fetch(`${API_BASE}${API_PREFIX}/notifications?limit=8&offset=0`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!response.ok) throw new Error(await readError(response));
+  return response.json() as Promise<{ items: NotificationItem[]; total: number }>;
+}
+
+export async function getUnreadNotificationCount(token: string): Promise<number> {
+  const response = await fetch(`${API_BASE}${API_PREFIX}/notifications/unread-count`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!response.ok) throw new Error(await readError(response));
+  const data = await response.json() as { unread_count: number };
+  return data.unread_count;
+}
+
+export async function markNotificationRead(token: string, notificationId: string): Promise<void> {
+  const response = await fetch(`${API_BASE}${API_PREFIX}/notifications/${notificationId}/read`, {
+    method: "PATCH",
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!response.ok) throw new Error(await readError(response));
+}
+
+export async function markAllNotificationsRead(token: string): Promise<void> {
+  const response = await fetch(`${API_BASE}${API_PREFIX}/notifications/mark-all-read`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!response.ok) throw new Error(await readError(response));
+}
