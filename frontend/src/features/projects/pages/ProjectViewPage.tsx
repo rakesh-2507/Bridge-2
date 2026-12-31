@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import type { Project, ProjectFolder, ProjectDocument, ProjectMember, MembershipRequest } from "../types";
-import type { User } from "../../../api";
+import type { User } from "../../auth/types";
 import { getProjectFolders, getProjectDocuments, getProjectMembers, addProjectMember, getMembershipRequests, decideMembershipRequest } from "../api/projectApi";
 import type { ProjectUserOption } from "../api/projectApi";
 import UserPicker from "../components/UserPicker";
