@@ -168,3 +168,34 @@ export async function createProject(
   if (!response.ok) throw new Error(await readError(response));
   return response.json() as Promise<Project>;
 }
+
+
+export type ProjectLifecycleAuditItem = {
+  id: string;
+  project_id: string;
+  from_status: string;
+  to_status: string;
+  actor_user_id: string;
+  reason: string | null;
+  occurred_at: string;
+};
+
+export function getProjectLifecycleHistory(token: string, projectId: string): Promise<ProjectLifecycleAuditItem[]> {
+  return projectRequest(token, projectId, "/lifecycle-history");
+}
+
+export function activateProject(token: string, projectId: string): Promise<Project> {
+  return projectRequest(token, projectId, "/activate", { method: "POST" });
+}
+
+export function holdProject(token: string, projectId: string): Promise<Project> {
+  return projectRequest(token, projectId, "/hold", { method: "POST" });
+}
+
+export function resumeProject(token: string, projectId: string): Promise<Project> {
+  return projectRequest(token, projectId, "/resume", { method: "POST" });
+}
+
+export function completeProject(token: string, projectId: string): Promise<Project> {
+  return projectRequest(token, projectId, "/complete", { method: "POST" });
+}
