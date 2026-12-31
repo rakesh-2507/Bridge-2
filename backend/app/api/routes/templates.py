@@ -649,18 +649,6 @@ def publish_template_version(
     if not folders:
         raise HTTPException(status_code=409, detail="A template must contain at least one folder")
 
-    schedules = db.scalars(
-        select(TemplateFolderSchedule).where(
-            TemplateFolderSchedule.template_version_id == version_id
-        )
-    ).all()
-    scheduled_ids = {item.template_folder_id for item in schedules}
-    if folder_ids != scheduled_ids:
-        raise HTTPException(
-            status_code=409,
-            detail="Every template folder must have exactly one positive-duration schedule",
-        )
-
     roles = db.scalars(
         select(TemplateWorkRole).where(TemplateWorkRole.template_version_id == version_id)
     ).all()
@@ -677,30 +665,6 @@ def publish_template_version(
         for item in requirements
     ):
         raise HTTPException(status_code=409, detail="Template role mapping is invalid")
-
-    dependencies = db.scalars(
-        select(TemplateFolderDependency).where(
-            TemplateFolderDependency.template_version_id == version_id
-        )
-    ).all()
-    graph = {folder_id: [] for folder_id in folder_ids}
-    indegree = {folder_id: 0 for folder_id in folder_ids}
-    for dependency in dependencies:
-        if dependency.predecessor_folder_id not in folder_ids or dependency.successor_folder_id not in folder_ids:
-            raise HTTPException(status_code=409, detail="Template dependency references an unknown folder")
-        graph[dependency.predecessor_folder_id].append(dependency.successor_folder_id)
-        indegree[dependency.successor_folder_id] += 1
-    queue = [folder_id for folder_id, degree in indegree.items() if degree == 0]
-    visited = 0
-    while queue:
-        current = queue.pop()
-        visited += 1
-        for successor in graph[current]:
-            indegree[successor] -= 1
-            if indegree[successor] == 0:
-                queue.append(successor)
-    if visited != len(folder_ids):
-        raise HTTPException(status_code=409, detail="Template dependencies contain a cycle")
 
     now = datetime.now(UTC)
     version.status = "PUBLISHED"
