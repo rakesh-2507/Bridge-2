@@ -14,7 +14,7 @@ from app.core.config import settings
 from app.db.base import Base
 from app.db.dependencies import get_db
 from app.main import app
-from app.models.identity import SystemRole, User, UserSystemRole
+from app.models.identity import SystemRole, User, UserSystemRole\nfrom app.models.notifications import Notification
 from app.models.project import (
     FolderAssignment,
     FolderProgressAudit,
@@ -2374,3 +2374,75 @@ def test_template_draft_structure_can_be_built_and_published(api_data) -> None:
     assert detail.status_code == 200, detail.text
     assert len(detail.json()["folders"]) == 2
     assert detail.json()["dependencies"][0]["dependency_type"] == "FS"
+
+
+def test_notification_centre_is_recipient_scoped_and_tracks_read_state(api_data) -> None:
+    client, db, data = api_data
+    from app.core.security import hash_password
+
+    for key in ("admin", "member", "outsider"):
+        data[key].password_hash = hash_password("Api-Test-Password-42")
+    first = Notification(
+        recipient_user_id=data["member"].id,
+        event_type="PROJECT_ACTIVATED",
+        title="Project activated",
+        message="Your project is now active.",
+        deduplication_key="event-1:PROJECT_ACTIVATED:project:one:member",
+    )
+    second = Notification(
+        recipient_user_id=data["member"].id,
+        event_type="FOLDER_OVERDUE",
+        title="Folder overdue",
+        message="A folder is overdue.",
+        deduplication_key="event-2:FOLDER_OVERDUE:folder:two:member",
+    )
+    private = Notification(
+        recipient_user_id=data["outsider"].id,
+        event_type="PROJECT_CANCELLED",
+        title="Private notification",
+        message="This belongs to another user.",
+        deduplication_key="event-3:PROJECT_CANCELLED:project:three:outsider",
+    )
+    db.add_all([first, second, private])
+    db.commit()
+
+    token = client.post(
+        "/api/v1/auth/login",
+        json={"email": data["member"].email, "password": "Api-Test-Password-42"},
+    ).json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+
+    listing = client.get("/api/v1/notifications", headers=headers)
+    assert listing.status_code == 200, listing.text
+    assert listing.json()["total"] == 2
+    assert all(item["title"] != "Private notification" for item in listing.json()["items"])
+    assert client.get("/api/v1/notifications/unread-count", headers=headers).json() == {
+        "unread_count": 2
+    }
+
+    marked = client.patch(
+        f"/api/v1/notifications/{first.id}/read", headers=headers
+    )
+    assert marked.status_code == 200, marked.text
+    assert marked.json()["is_read"] is True
+    assert marked.json()["read_at"] is not None
+    assert client.get("/api/v1/notifications/unread-count", headers=headers).json() == {
+        "unread_count": 1
+    }
+
+    outsider_token = client.post(
+        "/api/v1/auth/login",
+        json={"email": data["outsider"].email, "password": "Api-Test-Password-42"},
+    ).json()["access_token"]
+    hidden = client.patch(
+        f"/api/v1/notifications/{second.id}/read",
+        headers={"Authorization": f"Bearer {outsider_token}"},
+    )
+    assert hidden.status_code == 404
+
+    all_read = client.post("/api/v1/notifications/mark-all-read", headers=headers)
+    assert all_read.status_code == 200, all_read.text
+    assert all_read.json()["updated_count"] == 1
+    assert client.get("/api/v1/notifications/unread-count", headers=headers).json() == {
+        "unread_count": 0
+    }
