@@ -28,36 +28,6 @@ async function readError(response: Response): Promise<string> {
   return `Request failed (${response.status})`;
 }
 
-export async function login(email: string, password: string): Promise<Session> {
-  const response = await fetch(`${API_BASE}${API_PREFIX}/auth/login`, {
-    method: "POST",
-    credentials: "include",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ email, password }),
-  });
-  if (!response.ok) throw new Error(await readError(response));
-  return response.json() as Promise<Session>;
-}
-
-export async function refreshSession(): Promise<Session> {
-  const response = await fetch(`${API_BASE}${API_PREFIX}/auth/refresh`, {
-    method: "POST",
-    credentials: "include",
-  });
-  if (!response.ok) throw new Error(await readError(response));
-  return response.json() as Promise<Session>;
-}
-
-export async function logout(token: string): Promise<void> {
-  const response = await fetch(`${API_BASE}${API_PREFIX}/auth/logout`, {
-    method: "POST",
-    credentials: "include",
-    headers: { Authorization: `Bearer ${token}` },
-  });
-  if (!response.ok && response.status !== 401) throw new Error(await readError(response));
-}
-
-
 export function apiBaseUrl(): string {
   return API_BASE;
 }
