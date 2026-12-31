@@ -134,3 +134,31 @@
 .dashboard-work-project-filter{display:flex;align-items:center;gap:8px;color:#777;font-size:10px;font-weight:600}
 .dashboard-work-project-filter select{height:32px;max-width:190px;min-width:0;padding:0 26px 0 9px;border:1px solid var(--line);border-radius:7px;background:#fff;color:#555;font:inherit}
 @media(max-width:600px){.dashboard-project-controls{width:100%;flex-wrap:wrap}.dashboard-project-search{width:auto;flex:1 1 170px}.dashboard-status-filter{flex:1 1 135px;min-width:0}.dashboard-work-project-filter{width:100%;justify-content:space-between}.dashboard-work-project-filter select{flex:1;max-width:none}}
+
+
+/* Project folder hierarchy */
+.folder-tree{display:grid;gap:0}
+.folder-tree-node{position:relative;min-width:0}
+.folder-tree-node.is-nested{margin-left:16px;padding-left:12px;border-left:1px solid #eadfd6}
+.folder-tree-node.is-nested:before{content:"";position:absolute;left:-1px;top:29px;width:12px;border-top:1px solid #eadfd6}
+.folder-tree-node>.folder-entry{border-top:1px solid #f3efec}
+.folder-tree-node.is-nested>.folder-entry{border-top:0}
+.folder-tree-node .folder-row{min-height:58px;padding:9px 10px 9px 7px;gap:9px}
+.folder-tree-indent{display:block;flex:0 0 auto}
+.folder-expand-button,.folder-expand-spacer{width:19px;height:19px;flex:0 0 19px;display:grid;place-items:center}
+.folder-expand-button{border:0;border-radius:5px;background:#fff4eb;color:#bd5c19;cursor:pointer;padding:0}
+.folder-expand-button:hover{background:#ffe7d5}
+.folder-expand-button span{width:6px;height:6px;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;transform:rotate(-45deg);transition:transform .16s}
+.folder-expand-button.is-expanded span{transform:rotate(45deg);margin-top:-3px}
+.folder-type-icon{width:23px;height:23px;display:grid;place-items:center;border-radius:6px;flex:0 0 23px;font-size:13px}
+.folder-type-parent{background:#fff0e4;color:#dc741f}
+.folder-type-child{background:#f5f3f1;color:#9b8c80}
+.folder-tree-node.is-nested .folder-main strong{font-weight:600}
+.folder-tree-children{position:relative}
+.folder-tree-node.is-nested>.folder-entry .folder-assignment-manager{padding-left:52px}
+@media(max-width:600px){
+  .folder-tree-node.is-nested{margin-left:8px;padding-left:8px}
+  .folder-tree-node .folder-row{gap:6px;padding-right:5px}
+  .folder-tree-indent{width:0!important}
+  .folder-tree-node.is-nested>.folder-entry .folder-assignment-manager{padding-left:12px}
+}
