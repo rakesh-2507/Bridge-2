@@ -15,8 +15,6 @@ import UsersPage from "./features/users/pages/UsersPage";
 import TemplateLibraryPage from "./features/templates/pages/TemplateLibraryPage";
 import TemplateCreatePage from "./features/templates/pages/TemplateCreatePage";
 import TemplateViewPage from "./features/templates/pages/TemplateViewPage";
-import TemplateCreatePage from "./features/templates/pages/TemplateCreatePage";
-import TemplateViewPage from "./features/templates/pages/TemplateViewPage";
 
 const navigation = [
   { label: "Overview", path: "/", icon: "⌂" },
