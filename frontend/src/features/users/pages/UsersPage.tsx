@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import PageContext from "../../../shared/components/PageContext";
-import { createAdminUser, getAdminUsers, type AdminUser } from "../api/adminUsersApi";
+import { createAdminUser, deactivateAdminUser, getAdminUsers, reactivateAdminUser, updateAdminUser, type AdminUser } from "../api/adminUsersApi";
 import "./UsersPage.css";
 
 export default function UsersPage({ token }: { token: string }) {
@@ -15,6 +15,9 @@ export default function UsersPage({ token }: { token: string }) {
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [editingUserId, setEditingUserId] = useState<string | null>(null);
+  const [editName, setEditName] = useState("");
+  const [editEmail, setEditEmail] = useState("");
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -62,6 +65,42 @@ export default function UsersPage({ token }: { token: string }) {
     }
   }
 
+  async function handleSaveEdit(userId: string) {
+    setSaving(true); setError(""); setSuccess("");
+    try {
+      await updateAdminUser(token, userId, { full_name: editName.trim(), email: editEmail.trim() });
+      setEditingUserId(null);
+      setSuccess("User details updated.");
+      await load();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not update user");
+    } finally { setSaving(false); }
+  }
+
+  async function handleDeactivate(user: AdminUser) {
+    const reason = window.prompt(`Reason for deactivating ${user.full_name}:`);
+    if (!reason?.trim()) return;
+    setSaving(true); setError(""); setSuccess("");
+    try {
+      await deactivateAdminUser(token, user.id, reason.trim());
+      setSuccess("User deactivated. Existing project history has been preserved.");
+      await load();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not deactivate user. Check active project assignments and required replacements.");
+    } finally { setSaving(false); }
+  }
+
+  async function handleReactivate(user: AdminUser) {
+    setSaving(true); setError(""); setSuccess("");
+    try {
+      await reactivateAdminUser(token, user.id, "Reactivated by organization administrator");
+      setSuccess("User reactivated successfully.");
+      await load();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not reactivate user");
+    } finally { setSaving(false); }
+  }
+
   return (
     <section className="page users-page">
       <PageContext title="Team" />
@@ -96,8 +135,11 @@ export default function UsersPage({ token }: { token: string }) {
         {loading ? <div className="panel-empty">Loading users…</div> : users.length ? <div className="users-list">
           {users.map(user => <article className="users-row" key={user.id}>
             <div className="users-avatar">{user.full_name.trim().slice(0, 1).toUpperCase()}</div>
-            <div className="users-main"><strong>{user.full_name}</strong><small>{user.email}</small>{user.system_roles.includes("ADMIN") && <div className="users-role-chips"><span>ADMIN</span></div>}</div>
-            <div className="users-row-actions"><span className={user.is_active ? "users-status active" : "users-status inactive"}>{user.is_active ? "Active" : "Inactive"}</span></div>
+            <div className="users-main">{editingUserId === user.id ? <div className="users-edit-fields"><label>Full name<input value={editName} onChange={event => setEditName(event.target.value)} maxLength={160} /></label><label>Email<input type="email" value={editEmail} onChange={event => setEditEmail(event.target.value)} maxLength={255} /></label></div> : <><strong>{user.full_name}</strong><small>{user.email}</small>{user.system_roles.includes("ADMIN") && <div className="users-role-chips"><span>ADMIN</span></div>}</>}</div>
+            <div className="users-row-actions"><span className={user.is_active ? "users-status active" : "users-status inactive"}>{user.is_active ? "Active" : "Inactive"}</span>
+              {editingUserId === user.id ? <><button className="users-action-save" type="button" disabled={saving || !editName.trim() || !editEmail.trim()} onClick={() => void handleSaveEdit(user.id)}>Save</button><button className="users-action-cancel" type="button" onClick={() => setEditingUserId(null)}>Cancel</button></> : <button className="users-action-edit" type="button" onClick={() => { setEditingUserId(user.id); setEditName(user.full_name); setEditEmail(user.email); }}>Edit</button>}
+              {user.is_active ? <button className="users-action-cancel" type="button" disabled={saving} onClick={() => void handleDeactivate(user)}>Deactivate</button> : <button className="users-action-save" type="button" disabled={saving} onClick={() => void handleReactivate(user)}>Reactivate</button>}
+            </div>
           </article>)}
         </div> : <div className="panel-empty">No users match this filter.</div>}
       </section>
