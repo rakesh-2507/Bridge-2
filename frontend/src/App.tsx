@@ -110,6 +110,12 @@ function ProjectDetailPage({ token, projects, projectsLoading, user }: { token: 
       ]);
       setFolders(folderItems);
       setDocuments(documentItems);
+      const [memberItems, requestItems] = await Promise.allSettled([
+        getProjectMembers(token, projectId),
+        getMembershipRequests(token, projectId),
+      ]);
+      setMembers(memberItems.status === "fulfilled" ? memberItems.value : []);
+      setMembershipRequests(requestItems.status === "fulfilled" ? requestItems.value : []);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Could not load project workspace");
     } finally {
@@ -194,7 +200,7 @@ function ProjectDetailPage({ token, projects, projectsLoading, user }: { token: 
         </div> : <div className="panel-empty">No folders are available in this project.</div>}
       </section>
       
-      <section className="dashboard-panel project-members-panel">
+      {project.coordinator_user_id === user.id && <section className="dashboard-panel project-members-panel">
         <div className="dashboard-panel-heading"><div><h2>Project members</h2><p>{members.length} active members · Coordinator management</p></div></div>
         <form className="add-member-form" onSubmit={event => { event.preventDefault(); void handleAddMember(); }}>
           <input aria-label="Organization user ID" value={newMemberId} onChange={event => setNewMemberId(event.target.value)} placeholder="Enter organization user ID" />
@@ -202,8 +208,8 @@ function ProjectDetailPage({ token, projects, projectsLoading, user }: { token: 
         </form>
         {memberActionError && <div className="error-banner">{memberActionError}</div>}
         {members.length ? <div className="member-list">{members.map(member => <div className="member-row" key={member.id}><span className="member-avatar">{member.user_id.slice(0,1).toUpperCase()}</span><div><strong>{member.user_id}</strong><small>Project member · {member.status.toLowerCase()}</small></div><span className="member-status">{member.status}</span></div>)}</div> : <div className="panel-empty">No active members have been added yet.</div>}
-      </section>
-      {membershipRequests.length > 0 && <section className="dashboard-panel membership-requests-panel">
+      </section>}
+      {project.coordinator_user_id === user.id && membershipRequests.length > 0 && <section className="dashboard-panel membership-requests-panel">
         <div className="dashboard-panel-heading"><div><h2>Membership requests</h2><p>Leave and rejoin requests awaiting review</p></div><span className="approval-count">{membershipRequests.length}</span></div>
         <div className="member-list">{membershipRequests.map(request => <div className="membership-request-row" key={request.id}>
           <div className="membership-request-info"><strong>{request.request_type} request</strong><small>User ID: {request.user_id}</small><p>{request.reason}</p><time>{new Date(request.created_at).toLocaleString()}</time></div>
