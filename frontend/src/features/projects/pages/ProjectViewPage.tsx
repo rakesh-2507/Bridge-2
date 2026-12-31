@@ -21,6 +21,7 @@ import FolderAssignmentHistory from "../components/FolderAssignmentHistory";
 import MembershipRequestReview from "../components/MembershipRequestReview";
 import ProjectLifecyclePanel from "../components/ProjectLifecyclePanel";
 import ProjectRoleAssignmentManager from "../components/ProjectRoleAssignmentManager";
+import ProjectScheduleManager from "../components/ProjectScheduleManager";
 
 type Props = {
   token: string;
@@ -168,6 +169,7 @@ export default function ProjectViewPage({ token, projects, projectsLoading, user
       </div>
 
       {canManageProject && <ProjectLifecyclePanel token={token} project={project} canActivate={isCoordinator} onUpdated={onProjectUpdated} />}
+      {isCoordinator && project.status === "DRAFT" && <ProjectScheduleManager token={token} projectId={projectId} onSaved={async () => { setFolders(await getProjectFolders(token, projectId)); await onProjectUpdated(); }} />}
       {error && <div className="error-banner">{error} <button type="button" className="text-button" onClick={() => void loadDetails()}>Retry</button></div>}
 
       {!canManageProject && myMembership && !loading && (
