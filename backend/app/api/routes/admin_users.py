@@ -517,7 +517,15 @@ def deactivate_user(
     affected_project_ids = {member.project_id for member in members}
     affected_project_ids.update(item.project_id for item in coordinator_rows)
     for project_id in sorted(affected_project_ids, key=str):
-        coordinator_id = db.scalar(
+        # Include the replacement explicitly: it is the effective active
+        # Coordinator for this transaction even when the session has autoflush
+        # disabled or a backend's query plan does not surface the pending row.
+        coordinator_ids = {
+            replacement.id
+            for assigned_project_id, replacement in replacements.items()
+            if assigned_project_id == project_id
+        }
+        current_coordinator_id = db.scalar(
             select(ProjectCoordinatorAssignment.coordinator_user_id)
             .join(User, User.id == ProjectCoordinatorAssignment.coordinator_user_id)
             .where(
@@ -527,7 +535,10 @@ def deactivate_user(
             )
             .limit(1)
         )
-        if coordinator_id is not None:
+        if current_coordinator_id is not None:
+            coordinator_ids.add(current_coordinator_id)
+
+        for coordinator_id in coordinator_ids:
             create_notification(
                 db,
                 recipient_user_id=coordinator_id,
