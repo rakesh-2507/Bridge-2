@@ -776,10 +776,17 @@ def _create_membership_request(
     else:
         if project.status not in {"ACTIVE", "ON_HOLD"}:
             raise HTTPException(status_code=409, detail="Rejoin requests require an active or on-hold project")
+        active_membership = db.scalar(select(ProjectMember.id).where(
+            ProjectMember.project_id == project.id,
+            ProjectMember.user_id == user.id,
+            ProjectMember.status == "ACTIVE",
+        ).limit(1).with_for_update())
+        if active_membership is not None:
+            raise HTTPException(status_code=409, detail="User is already an active project member")
         member = db.scalar(select(ProjectMember).where(
             ProjectMember.project_id == project.id,
             ProjectMember.user_id == user.id,
-        ).order_by(ProjectMember.joined_at.desc(), ProjectMember.created_at.desc()).limit(1).with_for_update())
+        ).order_by(ProjectMember.joined_at.desc(), ProjectMember.created_at.desc(), ProjectMember.id.desc()).limit(1).with_for_update())
         if member is None or member.status == "ACTIVE":
             raise HTTPException(status_code=409, detail="No previous inactive membership is available to rejoin")
         if not user.is_active or not _has_role(db, user.id, "PROJECT_MEMBER"):
