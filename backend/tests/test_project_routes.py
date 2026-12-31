@@ -16,7 +16,6 @@ from app.db.dependencies import get_db
 from app.main import app
 from app.models.identity import SystemRole, User, UserSystemRole
 from app.models.notifications import Notification
-from app.services.notifications import purge_expired_notifications
 from app.models.project import (
     FolderAssignment,
     FolderProgressAudit,
@@ -31,6 +30,7 @@ from app.models.project import (
     TemplateVersion,
     TemplateWorkRole,
 )
+from app.services.notifications import purge_expired_notifications
 
 
 @pytest.fixture
