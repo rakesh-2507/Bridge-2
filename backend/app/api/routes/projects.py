@@ -25,13 +25,7 @@ from app.models.project import (
     FolderDelayRequest,
     FolderProgressAudit,
     FolderSchedule,
-    FolderDelayRequest,
     Project,
-    ProjectCoordinatorAssignment,
-    ProjectLifecycleAudit,
-    ProjectMemberRequest,
-    ProjectRoleAssignment,
-    ScheduleDependency,
     ProjectCoordinatorAssignment,
     ProjectFolder,
     ProjectLifecycleAudit,
@@ -1978,7 +1972,6 @@ def complete_project(
 )
 def delete_draft_project(
     project_id: uuid.UUID,
-    user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> None:
     """Permanently delete an untouched draft and its setup-only records."""
@@ -2046,6 +2039,7 @@ def delete_draft_project(
 
         for folder in sorted(folders, key=folder_depth, reverse=True):
             db.delete(folder)
+            db.flush()
 
         for member in db.scalars(
             select(ProjectMember).where(ProjectMember.project_id == project.id)
