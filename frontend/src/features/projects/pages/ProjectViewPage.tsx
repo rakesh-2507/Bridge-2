@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import type { Project, ProjectFolder, ProjectDocument, ProjectMember, MembershipRequest, User } from "../../../api";
-import { getProjectFolders, getProjectDocuments, getProjectMembers, addProjectMember, getMembershipRequests, decideMembershipRequest } from "../../../api";
+import type { Project, ProjectFolder, ProjectDocument, ProjectMember, MembershipRequest } from "../api/projectApi";
+import type { User } from "../../../api";
+import { getProjectFolders, getProjectDocuments, getProjectMembers, addProjectMember, getMembershipRequests, decideMembershipRequest } from "../api/projectApi";
 import PageContext from "../../../shared/components/PageContext";
 import StatusPill from "../../../shared/components/StatusPill";
 import { FolderAssignmentManager, MembershipRequestReview } from "../components/ProjectManagementComponents";
