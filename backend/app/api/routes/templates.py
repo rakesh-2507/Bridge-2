@@ -111,7 +111,13 @@ def list_templates(
             .distinct()
             .order_by(ProjectTemplate.name)
         ).all()
-    return [_template_payload(db, template) for template in templates]
+    payloads = [_template_payload(db, template) for template in templates]
+    if not _is_admin(db, user.id):
+        for payload in payloads:
+            payload["versions"] = [
+                item for item in payload["versions"] if item["status"] == "PUBLISHED"
+            ]
+    return payloads
 
 
 @router.post("", status_code=status.HTTP_201_CREATED)
