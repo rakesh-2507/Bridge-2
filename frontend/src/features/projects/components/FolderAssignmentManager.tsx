@@ -41,7 +41,7 @@ export default function FolderAssignmentManager({ token, projectId, folder, memb
           const member = members.find(item => item.id === assignment.project_member_id);
           return (
             <div className="folder-assignment-item" key={assignment.id}>
-              <span className="folder-assignment-user">{member?.user_id ?? assignment.project_member_id}</span>
+              <span className="folder-assignment-user">{member?.full_name ?? assignment.project_member_id}</span>
               {assignment.is_key_person ? <span className="key-person-tag">Key Person</span> : <span className="assignment-tag">Assignee</span>}
               {!assignment.is_key_person && folder.folder_source === "TEMPLATE" && (
                 <button className="folder-action-link" disabled={busy} onClick={() => void runAction(() => setFolderKeyPerson(token, projectId, folder.id, assignment.project_member_id))}>Make Key Person</button>
@@ -51,7 +51,7 @@ export default function FolderAssignmentManager({ token, projectId, folder, memb
                   <option value="">Select replacement</option>
                   {replacementOptions.map(option => {
                     const replacement = members.find(item => item.id === option.project_member_id);
-                    return <option key={option.id} value={option.project_member_id}>{replacement?.user_id ?? option.project_member_id}</option>;
+                    return <option key={option.id} value={option.project_member_id}>{replacement?.full_name ?? option.project_member_id}</option>;
                   })}
                 </select>
               )}
@@ -68,7 +68,7 @@ export default function FolderAssignmentManager({ token, projectId, folder, memb
           if (memberId) void runAction(() => addFolderAssignment(token, projectId, folder.id, memberId));
         }}>
           <select aria-label={"Select member for " + folder.name} value={selectedMemberId || availableMembers[0]?.id || ""} onChange={event => setSelectedMemberId(event.target.value)}>
-            {availableMembers.map(member => <option key={member.id} value={member.id}>{member.user_id}</option>)}
+            {availableMembers.map(member => <option key={member.id} value={member.id}>{member.full_name} · {member.email}</option>)}
           </select>
           <button type="submit" disabled={busy}>{busy ? "Saving…" : "Assign member"}</button>
         </form>
