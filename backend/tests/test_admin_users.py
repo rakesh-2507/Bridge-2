@@ -97,7 +97,7 @@ def _admin_headers(client: TestClient) -> dict[str, str]:
     return {"Authorization": f"Bearer {response.json()['access_token']}"}
 
 
-def test_admin_can_create_user_with_default_project_member_role(
+def test_admin_can_create_user_without_project_or_system_roles(
     client: TestClient, admin_user: User, test_db: Session
 ) -> None:
     response = client.post(
@@ -113,14 +113,14 @@ def test_admin_can_create_user_with_default_project_member_role(
     payload = response.json()
     assert payload["full_name"] == "New Member"
     assert payload["email"] == "new.member@example.test"
-    assert payload["system_roles"] == ["PROJECT_MEMBER"]
+    assert payload["system_roles"] == []
     created = test_db.get(User, uuid.UUID(payload["id"]))
     assert created is not None
     assert verify_password("Initial-Password-42", created.password_hash)
     assignment = test_db.scalar(
         select(UserSystemRole).where(UserSystemRole.user_id == created.id)
     )
-    assert assignment is not None and assignment.assigned_by == admin_user.id
+    assert assignment is None
 
 
 def test_admin_user_creation_rejects_duplicate_email(
@@ -245,7 +245,7 @@ def test_admin_can_replace_roles_but_cannot_remove_last_active_admin(
     assert set(roles) == {"ADMIN", "COORDINATOR"}
 
 
-def test_admin_cannot_remove_project_member_role_with_active_membership(
+def test_admin_can_remove_legacy_project_member_role_with_active_membership(
     client: TestClient, admin_user: User, test_db: Session
 ) -> None:
     departing_user, _, _, _, _ = _create_folder_lifecycle_fixture(test_db, admin_user)
@@ -254,11 +254,11 @@ def test_admin_cannot_remove_project_member_role_with_active_membership(
         headers=_admin_headers(client),
         json={"system_roles": ["COORDINATOR"]},
     )
-    assert response.status_code == 409
-    assert "active project memberships" in response.json()["detail"]
+    assert response.status_code == 200
+    assert response.json()["system_roles"] == ["COORDINATOR"]
 
 
-def test_admin_cannot_remove_coordinator_role_with_active_assignment(
+def test_admin_can_remove_legacy_coordinator_role_with_active_assignment(
     client: TestClient, admin_user: User, test_db: Session
 ) -> None:
     departing_user, _, folder, _, _ = _create_folder_lifecycle_fixture(test_db, admin_user)
@@ -282,8 +282,8 @@ def test_admin_cannot_remove_coordinator_role_with_active_assignment(
         headers=_admin_headers(client),
         json={"system_roles": ["PROJECT_MEMBER"]},
     )
-    assert response.status_code == 409
-    assert "active Coordinator assignments" in response.json()["detail"]
+    assert response.status_code == 200
+    assert response.json()["system_roles"] == ["PROJECT_MEMBER"]
 
 
 def test_admin_can_list_system_roles(client: TestClient, admin_user: User) -> None:
