@@ -874,6 +874,30 @@ def list_project_membership_requests(
     ]
 
 
+@router.get(
+    "/{project_id}/members/me/membership-requests",
+    response_model=list[ProjectMemberRequestResponse],
+)
+def list_my_membership_requests(
+    project_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[ProjectMemberRequestResponse]:
+    member_rows = db.scalars(select(ProjectMember).where(
+        ProjectMember.project_id == project_id,
+        ProjectMember.user_id == user.id,
+    )).all()
+    if not member_rows:
+        raise HTTPException(status_code=404, detail="Project membership history not found")
+    member_ids = [item.id for item in member_rows]
+    requests = db.scalars(select(ProjectMemberRequest).where(
+        ProjectMemberRequest.project_id == project_id,
+        ProjectMemberRequest.project_member_id.in_(member_ids),
+    ).order_by(ProjectMemberRequest.created_at.desc(), ProjectMemberRequest.id)).all()
+    member_by_id = {item.id: item for item in member_rows}
+    return [_member_request_response(item, member_by_id[item.project_member_id]) for item in requests]
+
+
 @router.post(
     "/{project_id}/membership-requests/{request_id}/withdraw",
     response_model=ProjectMemberRequestResponse,
