@@ -25,7 +25,13 @@ from app.models.project import (
     FolderDelayRequest,
     FolderProgressAudit,
     FolderSchedule,
+    FolderDelayRequest,
     Project,
+    ProjectCoordinatorAssignment,
+    ProjectLifecycleAudit,
+    ProjectMemberRequest,
+    ProjectRoleAssignment,
+    ScheduleDependency,
     ProjectCoordinatorAssignment,
     ProjectFolder,
     ProjectLifecycleAudit,
@@ -1963,6 +1969,103 @@ def complete_project(
         raise HTTPException(status_code=409, detail="Project could not be completed") from None
     db.refresh(project)
     return _project_response(db, project)
+
+
+@router.delete(
+    "/{project_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(require_system_roles("ADMIN"))],
+)
+def delete_draft_project(
+    project_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> None:
+    """Permanently delete an untouched draft and its setup-only records."""
+    project = db.scalar(
+        select(Project)
+        .where(Project.id == project_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if project is None:
+        raise HTTPException(status_code=404, detail="Project not found")
+    if project.status != "DRAFT":
+        raise HTTPException(status_code=409, detail="Only DRAFT projects can be deleted")
+
+    folder_ids = select(ProjectFolder.id).where(ProjectFolder.project_id == project.id)
+    has_documents = db.scalar(
+        select(Document.id).where(Document.project_id == project.id).limit(1)
+    ) is not None
+    has_work_history = any((
+        db.scalar(select(FolderAssignment.id).where(FolderAssignment.project_id == project.id).limit(1)) is not None,
+        db.scalar(select(ProjectRoleAssignment.id).where(ProjectRoleAssignment.project_id == project.id).limit(1)) is not None,
+        db.scalar(select(FolderProgressAudit.id).where(FolderProgressAudit.project_id == project.id).limit(1)) is not None,
+        db.scalar(select(FolderDelayRequest.id).where(FolderDelayRequest.project_id == project.id).limit(1)) is not None,
+        db.scalar(select(ProjectMemberRequest.id).where(ProjectMemberRequest.project_id == project.id).limit(1)) is not None,
+        db.scalar(select(ProjectLifecycleAudit.id).where(ProjectLifecycleAudit.project_id == project.id).limit(1)) is not None,
+        db.scalar(
+            select(ProjectFolder.id).where(
+                ProjectFolder.project_id == project.id,
+                ProjectFolder.folder_source == "MEMBER_CREATED",
+            ).limit(1)
+        ) is not None,
+    ))
+    if has_documents or has_work_history:
+        raise HTTPException(
+            status_code=409,
+            detail="This draft contains documents or project activity and cannot be deleted. Cancel it instead to preserve its history.",
+        )
+
+    try:
+        # Remove setup-only scheduling records before their referenced folders.
+        for dependency in db.scalars(
+            select(ScheduleDependency).where(ScheduleDependency.project_id == project.id)
+        ).all():
+            db.delete(dependency)
+        for schedule in db.scalars(
+            select(FolderSchedule).where(FolderSchedule.project_id == project.id)
+        ).all():
+            db.delete(schedule)
+
+        # Project folders reference their parent folders with RESTRICT, so delete leaves first.
+        folders = db.scalars(
+            select(ProjectFolder).where(ProjectFolder.project_id == project.id)
+        ).all()
+        folder_by_id = {folder.id: folder for folder in folders}
+
+        def folder_depth(folder: ProjectFolder) -> int:
+            depth = 0
+            parent_id = folder.parent_folder_id
+            visited = {folder.id}
+            while parent_id in folder_by_id and parent_id not in visited:
+                visited.add(parent_id)
+                depth += 1
+                parent_id = folder_by_id[parent_id].parent_folder_id
+            return depth
+
+        for folder in sorted(folders, key=folder_depth, reverse=True):
+            db.delete(folder)
+
+        for member in db.scalars(
+            select(ProjectMember).where(ProjectMember.project_id == project.id)
+        ).all():
+            db.delete(member)
+        for assignment in db.scalars(
+            select(ProjectCoordinatorAssignment).where(
+                ProjectCoordinatorAssignment.project_id == project.id
+            )
+        ).all():
+            db.delete(assignment)
+
+        db.delete(project)
+        db.commit()
+    except SQLAlchemyError:
+        db.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail="The draft could not be deleted because related records still exist.",
+        ) from None
 
 
 @router.post("/{project_id}/cancel", response_model=ProjectResponse)
