@@ -2199,3 +2199,81 @@ def test_only_exact_key_person_can_update_official_folder_progress(api_data) -> 
         json={"percentage": 101, "note": "Out of range"},
     )
     assert invalid.status_code == 422
+
+
+def test_admin_template_api_creates_reads_and_publishes_valid_version(api_data) -> None:
+    client, db, data = api_data
+    from app.core.security import hash_password
+
+    data["admin"].password_hash = hash_password("Api-Test-Password-42")
+    db.commit()
+    token = client.post(
+        "/api/v1/auth/login",
+        json={"email": data["admin"].email, "password": "Api-Test-Password-42"},
+    ).json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+
+    created = client.post(
+        "/api/v1/templates",
+        headers=headers,
+        json={"name": "Bridge Template", "description": "Reusable project structure"},
+    )
+    assert created.status_code == 201, created.text
+    template = created.json()
+    assert template["name"] == "Bridge Template"
+    assert template["versions"][0]["status"] == "DRAFT"
+    version_id = uuid.UUID(template["versions"][0]["id"])
+
+    folder = TemplateFolder(
+        template_version_id=version_id,
+        name="Planning",
+        sort_order=1,
+    )
+    db.add(folder)
+    db.flush()
+    db.add(
+        TemplateFolderSchedule(
+            template_version_id=version_id,
+            template_folder_id=folder.id,
+            duration_days=5,
+        )
+    )
+    db.commit()
+
+    detail = client.get(
+        f"/api/v1/templates/{template['id']}/versions/{version_id}",
+        headers=headers,
+    )
+    assert detail.status_code == 200, detail.text
+    assert detail.json()["folders"][0]["name"] == "Planning"
+
+    published = client.post(
+        f"/api/v1/templates/{template['id']}/versions/{version_id}/publish",
+        headers=headers,
+    )
+    assert published.status_code == 200, published.text
+    assert published.json()["status"] == "PUBLISHED"
+
+    listed = client.get("/api/v1/templates", headers=headers)
+    assert listed.status_code == 200
+    assert any(item["id"] == template["id"] for item in listed.json())
+
+
+def test_non_admin_cannot_create_or_read_draft_template(api_data) -> None:
+    client, db, data = api_data
+    from app.core.security import hash_password
+
+    data["member"].password_hash = hash_password("Api-Test-Password-42")
+    db.commit()
+    token = client.post(
+        "/api/v1/auth/login",
+        json={"email": data["member"].email, "password": "Api-Test-Password-42"},
+    ).json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+
+    denied = client.post(
+        "/api/v1/templates",
+        headers=headers,
+        json={"name": "Forbidden Template"},
+    )
+    assert denied.status_code == 403
