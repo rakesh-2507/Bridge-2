@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useState, type CSSProperties, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import PageContext from "../../../shared/components/PageContext";
 import {
@@ -263,7 +263,7 @@ export default function TemplatesPage({ token, creationOnly = false }: { token: 
             <button type="submit" disabled={busy}>Add folder</button>
           </form>}
           <div className="templates-wizard-folder-tree">
-            {folderTree.map(({ folder, depth, hasChildren }) => <article key={folder.id} className={`templates-wizard-folder-node ${depth ? "is-child" : "is-parent"}`} style={{ "--folder-depth": depth } as React.CSSProperties}>
+            {folderTree.map(({ folder, depth, hasChildren }) => <article key={folder.id} className={`templates-wizard-folder-node ${depth ? "is-child" : "is-parent"}`} style={{ "--folder-depth": depth } as CSSProperties}>
               <span className="templates-wizard-folder-icon">{depth ? "↳" : "▰"}</span>
               <div className="templates-wizard-folder-copy"><strong>{folder.name}</strong><small>{folder.description || (depth ? "Nested subfolder" : "Top-level parent folder")}</small></div>
               <span className="templates-wizard-folder-type">{depth ? "Subfolder" : "Parent folder"}</span>
