@@ -1,5 +1,6 @@
 import { useState } from "react";
-import type { DashboardSummary, User } from "../../../api";
+import type { DashboardSummary } from "../../../api";
+import type { User } from "../../auth/types";
 import PageContext from "../../../shared/components/PageContext";
 import StatusPill from "../../../shared/components/StatusPill";
 
