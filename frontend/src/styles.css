@@ -105,3 +105,5 @@
 .membership-history-row p{overflow-wrap:anywhere}
 .former-member-notice{margin-top:12px;padding:22px;background:#fff;border:1px solid var(--line);border-radius:10px;line-height:1.6}
 @media(max-width:600px){.membership-pending,.membership-request-submit-row{align-items:stretch;flex-direction:column}.membership-withdraw-button,.membership-request-submit-row button{width:100%}.membership-history-row{align-items:flex-start}}
+
+.membership-heading-actions{display:flex;align-items:center;gap:10px}
