@@ -2879,6 +2879,22 @@ def test_membership_leave_and_rejoin_requests_preserve_membership_cycles(api_dat
     assert old_member is not None and old_member.status == "LEFT"
     assert old_member.left_at is not None
 
+    # Former members retain project discovery and metadata access so they can rejoin.
+    member_projects = client.get("/api/v1/projects", headers=member_headers)
+    assert member_projects.status_code == 200, member_projects.text
+    assert any(item["id"] == project_id for item in member_projects.json())
+    project_metadata = client.get(
+        f"/api/v1/projects/{project_id}",
+        headers=member_headers,
+    )
+    assert project_metadata.status_code == 200, project_metadata.text
+    my_membership = client.get(
+        f"/api/v1/projects/{project_id}/members/me",
+        headers=member_headers,
+    )
+    assert my_membership.status_code == 200, my_membership.text
+    assert my_membership.json()["status"] == "LEFT"
+
     rejoin = client.post(
         f"/api/v1/projects/{project_id}/members/me/rejoin-requests",
         headers=member_headers,
