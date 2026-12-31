@@ -1,11 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
-import type { FormEvent } from "react";
 import { NavLink, Route, Routes } from "react-router-dom";
-import { apiBaseUrl, getProjects, getDashboardSummary, getNotifications, getUnreadNotificationCount, markNotificationRead, markAllNotificationsRead, login, logout, refreshSession, type DashboardSummary, type NotificationItem, type Project, type User } from "./api";
-import PageContext from "./shared/components/PageContext";
-import StatusPill from "./shared/components/StatusPill";
+import { getProjects, getDashboardSummary, getNotifications, getUnreadNotificationCount, markNotificationRead, markAllNotificationsRead, login, logout, refreshSession, type DashboardSummary, type NotificationItem, type Project, type User } from "./api";
 import ProjectsPage from "./features/projects/pages/ProjectsPage";
 import ProjectViewPage from "./features/projects/pages/ProjectViewPage";
+import OverviewPage from "./features/dashboard/pages/OverviewPage";
+import LoginPage from "./features/auth/pages/LoginPage";
 
 const navigation = [
   { label: "Overview", path: "/", icon: "⌂" },
@@ -14,93 +13,6 @@ const navigation = [
   { label: "Team", path: "/team", icon: "♙" },
   { label: "Reports", path: "/reports", icon: "▥" },
 ];
-
-function LoginScreen({ onLogin }: { onLogin: (email: string, password: string) => Promise<void> }) {
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setError("");
-    setBusy(true);
-    try {
-      await onLogin(email, password);
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Unable to sign in");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <main className="login-page">
-      <section className="login-card">
-        <div className="brand login-brand"><div className="brand-mark">B</div><div><strong>bridge<span>2.0</span></strong><small>PROJECT WORKSPACE</small></div></div>
-        <div className="eyebrow">WELCOME BACK</div>
-        <h1>Sign in to Bridge</h1>
-        <p className="muted">Manage projects, assignments and delivery from one workspace.</p>
-        <form onSubmit={submit} className="login-form">
-          <label htmlFor="email">Email address</label>
-          <input id="email" type="email" autoComplete="username" value={email} onChange={event => setEmail(event.target.value)} placeholder="you@company.com" required />
-          <label htmlFor="password">Password</label>
-          <input id="password" type="password" autoComplete="current-password" value={password} onChange={event => setPassword(event.target.value)} placeholder="Enter your password" required />
-          {error && <div className="error-banner" role="alert">{error}</div>}
-          <button className="primary-button" type="submit" disabled={busy}>{busy ? "Signing in…" : "Sign in"} <span>→</span></button>
-        </form>
-        <div className="login-foot">Secure organization access · API: {apiBaseUrl()}</div>
-      </section>
-    </main>
-  );
-}
-
-function OverviewPage({ user, summary, loading, error, onRetry }: { user: User; summary: DashboardSummary | null; loading: boolean; error: string; onRetry: () => void }) {
-  const [projectFilter, setProjectFilter] = useState("ALL");
-  const projects = summary?.projects ?? [];
-  const visibleWork = (summary?.assigned_work ?? []).filter(item => projectFilter === "ALL" || item.project_id === projectFilter);
-  const visibleOverdue = (summary?.overdue_work ?? []).filter(item => projectFilter === "ALL" || item.project_id === projectFilter);
-  const visibleUpcoming = (summary?.upcoming_work ?? []).filter(item => projectFilter === "ALL" || item.project_id === projectFilter);
-  const active = summary?.project_status_counts.ACTIVE ?? 0;
-  const pending = (summary?.counts.pending_membership_requests ?? 0) + (summary?.counts.pending_delay_requests ?? 0);
-  const pendingMembershipRequests = summary?.pending_membership_requests ?? [];
-  const pendingDelayRequests = summary?.pending_delay_requests ?? [];
-  return (
-    <section className="page">
-      <PageContext title="Overview" />
-      <div className="page-heading"><div><div className="eyebrow">{summary?.is_admin ? "ORGANIZATION WORKSPACE" : "YOUR WORKSPACE"}</div><h1>Good to see you, {user.full_name.split(" ")[0]}</h1><p className="muted">Your project responsibilities, work and delivery deadlines in one place.</p></div><StatusPill status="CONNECTED" /></div>
-      {error && <div className="error-banner">{error} <button className="text-button" onClick={onRetry}>Retry</button></div>}
-      <div className="metric-grid">
-        <div className="metric-card"><span>All projects</span><strong>{loading ? "—" : summary?.project_count ?? 0}</strong><small>{summary?.is_admin ? "Across the organization" : "Projects you can access"}</small></div>
-        <div className="metric-card"><span>Active</span><strong>{loading ? "—" : active}</strong><small>Currently in delivery</small></div>
-        <div className="metric-card"><span>Overdue folders</span><strong>{loading ? "—" : summary?.counts.overdue_folders ?? 0}</strong><small>Assigned work past its deadline</small></div>
-        <div className="metric-card"><span>Pending actions</span><strong>{loading ? "—" : pending}</strong><small>Membership and delay requests</small></div>
-      </div>
-      <div className="dashboard-toolbar"><div><h2>My workspace</h2><p>Project roles and assigned delivery work</p></div><label className="project-filter-label">Project <select value={projectFilter} onChange={event => setProjectFilter(event.target.value)}><option value="ALL">All projects</option>{projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}</select></label></div>
-      {loading ? <div className="loading-state">Loading dashboard…</div> : <>
-        <div className="dashboard-project-list">
-          {projects.filter(project => projectFilter === "ALL" || project.id === projectFilter).map(project => <article className="dashboard-project" key={project.id}>
-            <div className="dashboard-project-main"><span className="project-code">{project.project_code}</span><h3>{project.name}</h3><div className="role-list">{project.roles.map(role => <span className="role-chip" key={role}>{role.replaceAll("_", " ")}</span>)}</div></div>
-            <div className="dashboard-project-progress"><StatusPill status={project.status} /><strong>{project.progress_percentage === null ? "—" : `${project.progress_percentage}%`}</strong><div className="progress-track"><div className="progress-value" style={{ width: `${project.progress_percentage ?? 0}%` }} /></div></div>
-          </article>)}
-          {!projects.length && <div className="empty-state compact"><div className="empty-icon">✦</div><h2>Your workspace is ready</h2><p>When you’re assigned to a project, it will show up here.</p></div>}
-        </div>
-        <div className="dashboard-work-grid">
-          <section className="dashboard-panel"><div className="dashboard-panel-heading"><div><h2>Assigned folders</h2><p>{visibleWork.length} folders in your scope</p></div></div>
-            {visibleWork.length ? <div className="dashboard-work-list">{visibleWork.slice(0, 6).map(item => <div className="dashboard-work-item" key={item.folder_id}><div><strong>{item.folder_name}</strong><small>{item.project_name}{item.is_key_person ? " · Key Person" : ""}</small></div><div className="work-progress"><strong>{item.progress_percentage}%</strong><div className="progress-track"><div className="progress-value" style={{ width: `${item.progress_percentage}%` }} /></div><small>Due {new Date(`${item.planned_end_date}T00:00:00`).toLocaleDateString()}</small></div></div>)}</div> : <div className="panel-empty">No assigned folders for this project filter.</div>}
-          </section>
-          <section className="dashboard-panel"><div className="dashboard-panel-heading"><div><h2>Needs attention</h2><p>Overdue and upcoming deadlines</p></div></div>
-            {visibleOverdue.length || visibleUpcoming.length ? <div className="dashboard-work-list">{[...visibleOverdue.slice(0, 4).map(item => ({ ...item, urgency: "OVERDUE" })), ...visibleUpcoming.slice(0, 4).map(item => ({ ...item, urgency: "DUE SOON" }))].map(item => <div className="attention-item" key={item.folder_id}><span className={item.urgency === "OVERDUE" ? "attention-dot overdue" : "attention-dot"} /><div><strong>{item.folder_name}</strong><small>{item.project_name} · {item.urgency}</small></div><time>{new Date(`${item.planned_end_date}T00:00:00`).toLocaleDateString()}</time></div>)}</div> : <div className="panel-empty">No overdue or upcoming deadlines in this project filter.</div>}
-          </section>
-        </div>
-        {(pendingMembershipRequests.length || pendingDelayRequests.length) ? <section className="dashboard-panel approvals-panel"><div className="dashboard-panel-heading"><div><h2>Pending approvals</h2><p>Requests awaiting your Coordinator review</p></div><span className="approval-count">{pending}</span></div>
-          {pendingMembershipRequests.filter(item => projectFilter === "ALL" || item.project_id === projectFilter).map(item => <div className="approval-row" key={item.id}><strong>{item.request_type} request</strong><span>{item.project_name}</span><small>{item.reason}</small></div>)}
-          {pendingDelayRequests.filter(item => projectFilter === "ALL" || item.project_id === projectFilter).map(item => <div className="approval-row" key={item.id}><strong>Delay request · {item.folder_name}</strong><span>{item.project_name}</span><small>{item.explanation}</small></div>)}
-        </section> : null}
-      </>}
-    </section>
-  );
-}
 
 function PlaceholderPage({ title }: { title: string }) {
   return <section className="page"><PageContext title={title} /><div className="eyebrow">BRIDGE WORKSPACE</div><h1>{title}</h1><p className="muted">This module will be connected to its API in the next frontend delivery phase.</p><div className="empty-state"><div className="empty-icon">✦</div><h2>{title} workspace</h2><p>We’re building this module next.</p></div></section>;
@@ -224,7 +136,7 @@ export default function App() {
   }
 
   if (booting) return <div className="boot-screen"><div className="brand-mark">B</div><span>Loading Bridge workspace…</span></div>;
-  if (!user || !token) return <LoginScreen onLogin={handleLogin} />;
+  if (!user || !token) return <LoginPage onLogin={handleLogin} />;
 
   return (
     <div className="app-shell">
