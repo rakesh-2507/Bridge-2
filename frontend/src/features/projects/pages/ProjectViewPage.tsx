@@ -170,7 +170,7 @@ export default function ProjectViewPage({ token, projects, projectsLoading, user
       {error && <div className="error-banner">{error} <button type="button" className="text-button" onClick={() => void loadDetails()}>Retry</button></div>}
 
       {!canManageProject && myMembership && !loading && (
-        <MyMembershipPanel token={token} project={project} membership={myMembership} />
+        <MyMembershipPanel token={token} project={project} membership={myMembership} onRefresh={loadDetails} />
       )}
 
       {loading ? <div className="loading-state">Loading project workspace…</div> : canViewWorkspace ? (
