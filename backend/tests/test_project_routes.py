@@ -30,7 +30,7 @@ from app.models.project import (
     TemplateVersion,
     TemplateWorkRole,
 )
-from app.services.notifications import purge_expired_notifications
+from app.services.notifications import create_notification, purge_expired_notifications
 
 
 @pytest.fixture
@@ -2429,6 +2429,50 @@ def test_template_draft_structure_can_be_built_and_published(api_data) -> None:
     assert detail.status_code == 200, detail.text
     assert len(detail.json()["folders"]) == 2
     assert detail.json()["dependencies"][0]["dependency_type"] == "FS"
+
+
+
+def test_notification_creation_is_idempotent_and_transactional(api_data) -> None:
+    _client, db, data = api_data
+    event = {
+        "recipient_user_id": data["member"].id,
+        "event_type": "PROJECT_ACTIVATED",
+        "title": "Project activated",
+        "message": "The project is active.",
+        "deduplication_key": "reliability:project-activated:member",
+    }
+
+    create_notification(db, **event)
+    create_notification(
+        db,
+        **{**event, "title": "Duplicate title", "message": "Duplicate message"},
+    )
+    db.commit()
+
+    notices = db.scalars(
+        select(Notification).where(
+            Notification.deduplication_key == event["deduplication_key"]
+        )
+    ).all()
+    assert len(notices) == 1
+    assert notices[0].title == "Project activated"
+    assert notices[0].message == "The project is active."
+
+    rolled_back_key = "reliability:rolled-back-event"
+    create_notification(
+        db,
+        recipient_user_id=data["member"].id,
+        event_type="PROJECT_RESUMED",
+        title="Project resumed",
+        message="This transaction will be rolled back.",
+        deduplication_key=rolled_back_key,
+    )
+    db.rollback()
+    assert db.scalar(
+        select(Notification.id).where(
+            Notification.deduplication_key == rolled_back_key
+        )
+    ) is None
 
 
 def test_notification_centre_is_recipient_scoped_and_tracks_read_state(api_data) -> None:
