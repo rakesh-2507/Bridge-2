@@ -8,8 +8,9 @@ import StatusPill from "../../../shared/components/StatusPill";
 import FolderAssignmentManager from "../components/FolderAssignmentManager";
 import FolderAssignmentHistory from "../components/FolderAssignmentHistory";
 import MembershipRequestReview from "../components/MembershipRequestReview";
+import ProjectLifecyclePanel from "../components/ProjectLifecyclePanel";
 
-export default function ProjectViewPage({ token, projects, projectsLoading, user }: { token: string; projects: Project[]; projectsLoading: boolean; user: User }) {
+export default function ProjectViewPage({ token, projects, projectsLoading, user, onProjectUpdated }: { token: string; projects: Project[]; projectsLoading: boolean; user: User; onProjectUpdated: () => Promise<void> | void }) {
   const { projectId = "" } = useParams();
   const project = projects.find(item => item.id === projectId);
   const [folders, setFolders] = useState<ProjectFolder[]>([]);
@@ -112,6 +113,7 @@ export default function ProjectViewPage({ token, projects, projectsLoading, user
       <div className="metric-card"><span>Planned finish</span><strong className="metric-date">{project.calculated_end_date ? new Date(`${project.calculated_end_date}T00:00:00`).toLocaleDateString() : "Not scheduled"}</strong><small>Current calculated end date</small></div>
       <div className="metric-card"><span>Documents</span><strong>{loading ? "—" : totalDocuments}</strong><small>{activeAssignments} active folder assignments</small></div>
     </div>
+    {(user.system_roles.includes("ADMIN") || project.coordinator_user_id === user.id) && <ProjectLifecyclePanel token={token} project={project} onUpdated={onProjectUpdated} />}
     {error && <div className="error-banner">{error} <button className="text-button" onClick={() => void loadDetails()}>Retry</button></div>}
     {loading ? <div className="loading-state">Loading project workspace…</div> : <div className="project-detail-grid">
       <section className="dashboard-panel project-folders-panel">
