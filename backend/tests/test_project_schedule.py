@@ -5,7 +5,7 @@ from datetime import date
 
 import pytest
 
-from app.services.project_schedule import ScheduleCalculationError, calculate_folder_schedule
+from app.services.project_schedule import calculate_folder_schedule, ScheduleCalculationError
 
 
 def test_finish_to_start_dependency_calculates_successor_after_predecessor() -> None:
