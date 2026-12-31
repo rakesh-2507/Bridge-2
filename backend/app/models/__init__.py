@@ -1,5 +1,5 @@
 from app.models.document import Document, DocumentRestoreAudit, DocumentVersion
-from app.models.identity import (
+from app.models.notifications import Notification\nfrom app.models.identity import (
     AuthSession,
     Permission,
     SystemRole,
@@ -38,7 +38,7 @@ __all__ = [
     "FolderDelayRequest",
     "FolderProgressAudit",
     "FolderSchedule",
-    "Permission",
+    "Notification",\n    "Permission",
     "Project",
     "ProjectCoordinatorAssignment",
     "ProjectFolder",
