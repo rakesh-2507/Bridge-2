@@ -3150,3 +3150,78 @@ def test_coordinator_searches_only_eligible_unassigned_project_members(api_data)
         headers=admin_headers,
     )
     assert forbidden.status_code == 404
+
+
+def test_project_work_roles_and_assignments_are_visible_with_member_scoping(api_data) -> None:
+    client, db, data = api_data
+    from app.core.security import hash_password
+
+    for key in ("admin", "coordinator", "member", "member2"):
+        data[key].password_hash = hash_password("Api-Test-Password-42")
+    db.commit()
+
+    admin_token = client.post(
+        "/api/v1/auth/login",
+        json={"email": data["admin"].email, "password": "Api-Test-Password-42"},
+    ).json()["access_token"]
+    created = client.post(
+        "/api/v1/projects",
+        headers={"Authorization": f"Bearer {admin_token}"},
+        json={
+            "project_code": "ROLE-READ-001",
+            "name": "Work Role Read Project",
+            "template_version_id": str(data["template_version"].id),
+            "start_date": "2027-12-01",
+            "coordinator_user_id": str(data["coordinator"].id),
+        },
+    )
+    assert created.status_code == 201, created.text
+    project_id = created.json()["id"]
+
+    coordinator_token = client.post(
+        "/api/v1/auth/login",
+        json={"email": data["coordinator"].email, "password": "Api-Test-Password-42"},
+    ).json()["access_token"]
+    coordinator_headers = {"Authorization": f"Bearer {coordinator_token}"}
+
+    member_records = []
+    for key in ("member", "member2"):
+        added = client.post(
+            f"/api/v1/projects/{project_id}/members",
+            headers=coordinator_headers,
+            json={"user_id": str(data[key].id)},
+        )
+        assert added.status_code == 201, added.text
+        member_records.append(added.json())
+        assigned = client.post(
+            f"/api/v1/projects/{project_id}/role-assignments",
+            headers=coordinator_headers,
+            json={
+                "project_member_id": added.json()["id"],
+                "template_work_role_id": str(data["work_role"].id),
+            },
+        )
+        assert assigned.status_code == 201, assigned.text
+
+    coordinator_result = client.get(
+        f"/api/v1/projects/{project_id}/work-roles",
+        headers=coordinator_headers,
+    )
+    assert coordinator_result.status_code == 200, coordinator_result.text
+    coordinator_payload = coordinator_result.json()
+    assert [item["name"] for item in coordinator_payload["roles"]] == ["Engineer"]
+    assert len(coordinator_payload["assignments"]) == 2
+
+    member_token = client.post(
+        "/api/v1/auth/login",
+        json={"email": data["member"].email, "password": "Api-Test-Password-42"},
+    ).json()["access_token"]
+    member_result = client.get(
+        f"/api/v1/projects/{project_id}/work-roles",
+        headers={"Authorization": f"Bearer {member_token}"},
+    )
+    assert member_result.status_code == 200, member_result.text
+    member_payload = member_result.json()
+    assert len(member_payload["roles"]) == 1
+    assert len(member_payload["assignments"]) == 1
+    assert member_payload["assignments"][0]["project_member_id"] == member_records[0]["id"]
