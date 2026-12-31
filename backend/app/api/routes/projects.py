@@ -1993,7 +1993,6 @@ def delete_draft_project(
     if project.status != "DRAFT":
         raise HTTPException(status_code=409, detail="Only DRAFT projects can be deleted")
 
-    folder_ids = select(ProjectFolder.id).where(ProjectFolder.project_id == project.id)
     has_documents = db.scalar(
         select(Document.id).where(Document.project_id == project.id).limit(1)
     ) is not None
@@ -2001,6 +2000,7 @@ def delete_draft_project(
         db.scalar(select(FolderAssignment.id).where(FolderAssignment.project_id == project.id).limit(1)) is not None,
         db.scalar(select(ProjectRoleAssignment.id).where(ProjectRoleAssignment.project_id == project.id).limit(1)) is not None,
         db.scalar(select(FolderProgressAudit.id).where(FolderProgressAudit.project_id == project.id).limit(1)) is not None,
+        db.scalar(select(FolderSchedule.id).where(FolderSchedule.project_id == project.id, or_(FolderSchedule.progress_percentage > 0, FolderSchedule.progress_updated_at.is_not(None))).limit(1)) is not None,
         db.scalar(select(FolderDelayRequest.id).where(FolderDelayRequest.project_id == project.id).limit(1)) is not None,
         db.scalar(select(ProjectMemberRequest.id).where(ProjectMemberRequest.project_id == project.id).limit(1)) is not None,
         db.scalar(select(ProjectLifecycleAudit.id).where(ProjectLifecycleAudit.project_id == project.id).limit(1)) is not None,
