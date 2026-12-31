@@ -3492,6 +3492,28 @@ def test_admin_can_delete_untouched_draft_project(api_data) -> None:
     member_ids = db.scalars(
         select(ProjectMember.id).where(ProjectMember.project_id == project_id)
     ).all()
+    project_folder = db.scalar(select(ProjectFolder).where(ProjectFolder.project_id == project_id))
+    project_member = db.scalar(select(ProjectMember).where(ProjectMember.project_id == project_id))
+    assert project_folder is not None and project_member is not None
+    db.add_all([
+        FolderAssignment(
+            project_id=project_id,
+            project_folder_id=project_folder.id,
+            project_member_id=project_member.id,
+            assigned_by=data["coordinator"].id,
+            status="ACTIVE",
+            is_key_person=True,
+        ),
+        ProjectRoleAssignment(
+            project_id=project_id,
+            template_version_id=data["template_version"].id,
+            project_member_id=project_member.id,
+            template_work_role_id=data["work_role"].id,
+            assigned_by=data["coordinator"].id,
+            status="ACTIVE",
+        ),
+    ])
+    db.commit()
 
     deleted = client.delete(f"/api/v1/projects/{project_id}", headers=headers)
     assert deleted.status_code == 204, deleted.text
@@ -3499,6 +3521,8 @@ def test_admin_can_delete_untouched_draft_project(api_data) -> None:
     assert db.scalar(select(ProjectFolder.id).where(ProjectFolder.id.in_(folder_ids))) is None
     assert db.scalar(select(ProjectMember.id).where(ProjectMember.id.in_(member_ids))) is None
     assert db.scalar(select(FolderSchedule.id).where(FolderSchedule.project_id == project_id)) is None
+    assert db.scalar(select(FolderAssignment.id).where(FolderAssignment.project_id == project_id)) is None
+    assert db.scalar(select(ProjectRoleAssignment.id).where(ProjectRoleAssignment.project_id == project_id)) is None
 
 
 def test_admin_cannot_delete_non_draft_project(api_data) -> None:
