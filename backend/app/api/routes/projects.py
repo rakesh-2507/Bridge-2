@@ -66,6 +66,7 @@ from app.schemas.project import (
     ProjectRoleAssignmentCreate,
     ProjectRoleAssignmentResponse,
 )
+from app.services.notifications import create_notification
 from app.services.project_progress import (
     calculate_official_descendant_leaf_progress,
     calculate_project_progress,
@@ -331,17 +332,95 @@ def _record_project_lifecycle(
     from_status: str,
     actor_user_id: uuid.UUID,
     reason: str | None = None,
+) -> ProjectLifecycleAudit:
+    audit = ProjectLifecycleAudit(
+        project_id=project.id,
+        from_status=from_status,
+        to_status=project.status,
+        actor_user_id=actor_user_id,
+        reason=reason,
+        occurred_at=datetime.now(UTC),
+    )
+    db.add(audit)
+    db.flush()
+    return audit
+
+
+def _notify_user(
+    db: Session,
+    *,
+    recipient_user_id: uuid.UUID,
+    event_id: uuid.UUID,
+    event_type: str,
+    title: str,
+    message: str,
+    project_id: uuid.UUID,
+    reference_type: str = "project",
+    reference_id: uuid.UUID | None = None,
 ) -> None:
-    db.add(
-        ProjectLifecycleAudit(
-            project_id=project.id,
-            from_status=from_status,
-            to_status=project.status,
-            actor_user_id=actor_user_id,
-            reason=reason,
-            occurred_at=datetime.now(UTC),
+    target_id = reference_id or project_id
+    create_notification(
+        db,
+        recipient_user_id=recipient_user_id,
+        event_type=event_type,
+        title=title,
+        message=message,
+        deduplication_key=f"{event_id}:{event_type}:{reference_type}:{target_id}:{recipient_user_id}",
+        project_id=project_id,
+        reference_type=reference_type,
+        reference_id=target_id,
+    )
+
+
+def _notify_project_members(
+    db: Session,
+    project_id: uuid.UUID,
+    *,
+    event_id: uuid.UUID,
+    event_type: str,
+    title: str,
+    message: str,
+) -> None:
+    recipients = db.scalars(
+        select(ProjectMember.user_id)
+        .join(User, User.id == ProjectMember.user_id)
+        .where(
+            ProjectMember.project_id == project_id,
+            ProjectMember.status == "ACTIVE",
+            User.is_active.is_(True),
+        )
+        .distinct()
+    ).all()
+    for recipient_id in recipients:
+        _notify_user(
+            db, recipient_user_id=recipient_id, event_id=event_id,
+            event_type=event_type, title=title, message=message, project_id=project_id,
+        )
+
+
+def _notify_project_coordinator(
+    db: Session,
+    project_id: uuid.UUID,
+    *,
+    event_id: uuid.UUID,
+    event_type: str,
+    title: str,
+    message: str,
+    reference_type: str = "project",
+    reference_id: uuid.UUID | None = None,
+) -> None:
+    recipient_id = db.scalar(
+        select(ProjectCoordinatorAssignment.coordinator_user_id).where(
+            ProjectCoordinatorAssignment.project_id == project_id,
+            ProjectCoordinatorAssignment.is_active.is_(True),
         )
     )
+    if recipient_id is not None:
+        _notify_user(
+            db, recipient_user_id=recipient_id, event_id=event_id,
+            event_type=event_type, title=title, message=message,
+            project_id=project_id, reference_type=reference_type, reference_id=reference_id,
+        )
 
 
 def _project_response(db: Session, project: Project) -> ProjectResponse:
@@ -587,6 +666,13 @@ def replace_project_coordinator(
         is_active=True,
     )
     db.add(replacement)
+    db.flush()
+    _notify_user(
+        db, recipient_user_id=coordinator_id, event_id=replacement.id,
+        event_type="PROJECT_COORDINATOR_ASSIGNED", title="Project assigned",
+        message=f"You have been assigned as Coordinator for {project.name}.",
+        project_id=project.id,
+    )
     try:
         db.commit()
     except IntegrityError:
@@ -782,6 +868,12 @@ def add_project_member(
         created_by=user.id,
     )
     db.add(member)
+    db.flush()
+    _notify_user(
+        db, recipient_user_id=target.id, event_id=member.id,
+        event_type="PROJECT_MEMBER_ADDED", title="Added to project",
+        message=f"You have been added to {project.name}.", project_id=project.id,
+    )
     try:
         db.commit()
     except IntegrityError:
@@ -1069,6 +1161,29 @@ def assign_member_to_folder(
         is_key_person=has_assignee is None and folder.folder_source == "TEMPLATE",
     )
     db.add(assignment)
+    db.flush()
+    assigned_user_id = db.scalar(select(ProjectMember.user_id).where(ProjectMember.id == member.id))
+    if assigned_user_id is not None:
+        _notify_user(
+            db, recipient_user_id=assigned_user_id, event_id=assignment.id,
+            event_type="FOLDER_ASSIGNMENT_ADDED", title="Folder assigned",
+            message=f'You have been assigned to "{folder.name}" in {project.name}.',
+            project_id=project.id, reference_type="folder", reference_id=folder.id,
+        )
+        if assignment.is_key_person:
+            _notify_user(
+                db, recipient_user_id=assigned_user_id, event_id=assignment.id,
+                event_type="KEY_PERSON_ASSIGNED", title="Key Person assigned",
+                message=f'You are the Key Person for "{folder.name}".',
+                project_id=project.id, reference_type="folder", reference_id=folder.id,
+            )
+        elif folder.folder_source == "TEMPLATE":
+            _notify_project_coordinator(
+                db, project.id, event_id=assignment.id,
+                event_type="KEY_PERSON_PENDING", title="Key Person selection needed",
+                message=f'Choose a Key Person for "{folder.name}".',
+                reference_type="folder", reference_id=folder.id,
+            )
     try:
         db.commit()
     except IntegrityError:
@@ -1184,6 +1299,30 @@ def revoke_folder_assignment(
 
     assignment.status = "REVOKED"
     assignment.ended_at = datetime.now(UTC)
+    db.flush()
+    affected_user_id = db.scalar(select(ProjectMember.user_id).where(ProjectMember.id == assignment.project_member_id))
+    if affected_user_id is not None:
+        _notify_user(
+            db, recipient_user_id=affected_user_id, event_id=assignment.id,
+            event_type="FOLDER_ASSIGNMENT_REVOKED", title="Folder assignment ended",
+            message=f'Your assignment to "{folder.name}" in {project.name} has ended.',
+            project_id=project.id, reference_type="folder", reference_id=folder.id,
+        )
+    _notify_project_coordinator(
+        db, project.id, event_id=assignment.id,
+        event_type="FOLDER_ASSIGNMENT_REVOKED", title="Folder assignment revoked",
+        message=f'An assignment to "{folder.name}" has been revoked.',
+        reference_type="folder", reference_id=folder.id,
+    )
+    if replacement is not None:
+        replacement_user_id = db.scalar(select(ProjectMember.user_id).where(ProjectMember.id == replacement.project_member_id))
+        if replacement_user_id is not None:
+            _notify_user(
+                db, recipient_user_id=replacement_user_id, event_id=replacement.id,
+                event_type="KEY_PERSON_ASSIGNED", title="Key Person assigned",
+                message=f'You are now the Key Person for "{folder.name}".',
+                project_id=project.id, reference_type="folder", reference_id=folder.id,
+            )
     try:
         db.commit()
     except IntegrityError:
@@ -1259,6 +1398,14 @@ def set_folder_key_person(
         assignment.is_key_person = False
     db.flush()
     selected.is_key_person = True
+    selected_user_id = db.scalar(select(ProjectMember.user_id).where(ProjectMember.id == selected.project_member_id))
+    if selected_user_id is not None:
+        _notify_user(
+            db, recipient_user_id=selected_user_id, event_id=selected.id,
+            event_type="KEY_PERSON_ASSIGNED", title="Key Person assigned",
+            message=f'You are the Key Person for "{folder.name}".',
+            project_id=project.id, reference_type="folder", reference_id=folder.id,
+        )
     try:
         db.commit()
     except IntegrityError:
@@ -1334,7 +1481,8 @@ def hold_project(
         schedule.paused_at = now
         schedule.schedule_state = "PAUSED"
     project.status = "ON_HOLD"
-    _record_project_lifecycle(db, project, previous_status, user.id)
+    audit = _record_project_lifecycle(db, project, previous_status, user.id)
+    _notify_project_members(db, project.id, event_id=audit.id, event_type="PROJECT_ON_HOLD", title="Project on hold", message=f"{project.name} has been put on hold.")
     try:
         db.commit()
     except SQLAlchemyError:
@@ -1383,7 +1531,8 @@ def resume_project(
         schedule.paused_at = None
     project.calculated_end_date = max(item.planned_end_date for item in schedules)
     project.status = "ACTIVE"
-    _record_project_lifecycle(db, project, previous_status, user.id)
+    audit = _record_project_lifecycle(db, project, previous_status, user.id)
+    _notify_project_members(db, project.id, event_id=audit.id, event_type="PROJECT_RESUMED", title="Project resumed", message=f"{project.name} has resumed.")
     try:
         db.commit()
     except SQLAlchemyError:
@@ -1435,7 +1584,8 @@ def complete_project(
 
     previous_status = project.status
     project.status = "COMPLETED"
-    _record_project_lifecycle(db, project, previous_status, user.id)
+    audit = _record_project_lifecycle(db, project, previous_status, user.id)
+    _notify_project_members(db, project.id, event_id=audit.id, event_type="PROJECT_COMPLETED", title="Project completed", message=f"{project.name} has been completed.")
     try:
         db.commit()
     except SQLAlchemyError:
@@ -1459,7 +1609,8 @@ def cancel_project(
 
     previous_status = project.status
     project.status = "CANCELLED"
-    _record_project_lifecycle(db, project, previous_status, user.id, body.reason)
+    audit = _record_project_lifecycle(db, project, previous_status, user.id, body.reason)
+    _notify_project_members(db, project.id, event_id=audit.id, event_type="PROJECT_CANCELLED", title="Project cancelled", message=f"{project.name} has been cancelled.")
     try:
         db.commit()
     except SQLAlchemyError:
@@ -1480,7 +1631,8 @@ def activate_project_endpoint(
     try:
         activate_project(db, project.id)
         if project.status != previous_status:
-            _record_project_lifecycle(db, project, previous_status, user.id)
+            audit = _record_project_lifecycle(db, project, previous_status, user.id)
+            _notify_project_members(db, project.id, event_id=audit.id, event_type="PROJECT_ACTIVATED", title="Project activated", message=f"{project.name} is now active.")
         db.commit()
     except ProjectSetupError as exc:
         db.rollback()
@@ -1710,6 +1862,13 @@ def submit_folder_delay_request(
         explanation=body.explanation,
     )
     db.add(request)
+    db.flush()
+    _notify_project_coordinator(
+        db, project.id, event_id=request.id,
+        event_type="FOLDER_DELAY_REQUESTED", title="Delay explanation submitted",
+        message=f'A Key Person submitted a delay explanation for "{folder.name}".',
+        reference_type="folder_delay_request", reference_id=request.id,
+    )
     try:
         db.commit()
     except IntegrityError:
@@ -1902,6 +2061,13 @@ def approve_folder_delay_request(
     request.decided_at = datetime.now(UTC)
     request.revised_start_date = body.revised_start_date
     request.revised_end_date = body.revised_end_date
+    requester_id = request.submitted_by
+    _notify_user(
+        db, recipient_user_id=requester_id, event_id=request.id,
+        event_type="FOLDER_DELAY_DECIDED", title="Delay request approved",
+        message=f'Your delay request for "{folder.name}" was approved.',
+        project_id=project.id, reference_type="folder_delay_request", reference_id=request.id,
+    )
     try:
         db.commit()
     except SQLAlchemyError:
@@ -1941,6 +2107,13 @@ def reject_folder_delay_request(
     request.decided_by = user.id
     request.decision_note = body.decision_note
     request.decided_at = datetime.now(UTC)
+    folder = db.get(ProjectFolder, request.project_folder_id)
+    _notify_user(
+        db, recipient_user_id=request.submitted_by, event_id=request.id,
+        event_type="FOLDER_DELAY_DECIDED", title="Delay request rejected",
+        message=f'Your delay request for "{folder.name if folder else "the folder"}" was rejected.',
+        project_id=project.id, reference_type="folder_delay_request", reference_id=request.id,
+    )
     try:
         db.commit()
     except SQLAlchemyError:
