@@ -29,6 +29,7 @@ export default function TemplatesPage({ token }: { token: string }) {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [showCreate, setShowCreate] = useState(false);
+  const [wizardStep, setWizardStep] = useState<1 | 2 | 3>(1);
   const [templateName, setTemplateName] = useState("");
   const [templateDescription, setTemplateDescription] = useState("");
   const [folderName, setFolderName] = useState("");
@@ -134,9 +135,11 @@ export default function TemplatesPage({ token }: { token: string }) {
       const created = await createTemplate(token, { name: templateName.trim(), description: templateDescription.trim() || null });
       setTemplateName("");
       setTemplateDescription("");
-      setShowCreate(false);
+      setWizardStep(2);
       await loadTemplates(created.id);
-      setNotice("Template created. Configure its draft version below.");
+      const draft = created.versions.find(item => item.status === "DRAFT");
+      if (draft) setSelectedVersionId(draft.id);
+      setNotice("Step 1 complete. Add the folder and subfolder structure.");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not create template");
     } finally {
@@ -259,9 +262,34 @@ export default function TemplatesPage({ token }: { token: string }) {
       </div>
       {error && <div className="error-banner">{error} <button className="text-button" type="button" onClick={() => void refreshVersion()}>Retry</button></div>}
       {notice && <div className="templates-notice">{notice}</div>}
-      {showCreate && <form className="dashboard-panel templates-create-form" onSubmit={handleCreateTemplate}>
-        <div className="templates-inline-fields"><label>Template name<input required minLength={2} maxLength={180} value={templateName} onChange={event => setTemplateName(event.target.value)} placeholder="e.g. Website Delivery" /></label><label>Description<input maxLength={5000} value={templateDescription} onChange={event => setTemplateDescription(event.target.value)} placeholder="What projects use this template?" /></label><button className="primary-button" type="submit" disabled={busy}>{busy ? "Creating…" : "Create template"}</button></div>
-      </form>}
+      {showCreate && <section className="dashboard-panel templates-create-form templates-wizard">
+        <div className="templates-wizard-progress">
+          {[["1", "Template details"], ["2", "Folders"], ["3", "Work roles"]].map(([number, label], index) => <div key={number} className={wizardStep === index + 1 ? "templates-wizard-step active" : wizardStep > index + 1 ? "templates-wizard-step complete" : "templates-wizard-step"}><span>{number}</span><strong>{label}</strong></div>)}
+        </div>
+        {wizardStep === 1 && <form onSubmit={handleCreateTemplate}>
+          <div className="templates-inline-fields"><label>Template name<input required minLength={2} maxLength={180} value={templateName} onChange={event => setTemplateName(event.target.value)} placeholder="e.g. Website Delivery" /></label><label>Description<input maxLength={5000} value={templateDescription} onChange={event => setTemplateDescription(event.target.value)} placeholder="What projects use this template?" /></label><button className="primary-button" type="submit" disabled={busy}>{busy ? "Creating…" : "Continue to folders"}</button></div>
+        </form>}
+        {wizardStep === 2 && <div className="templates-wizard-content">
+          <div><h3>Step 2 · Create folders and subfolders</h3><p>Add root folders first, then choose a parent to create nested subfolders.</p></div>
+          {version && <form className="templates-add-form" onSubmit={handleAddFolder}>
+            <input required value={folderName} onChange={event => setFolderName(event.target.value)} placeholder="Folder or subfolder name" maxLength={180} />
+            <select value={folderParentId} onChange={event => setFolderParentId(event.target.value)}><option value="">Root folder</option>{version.folders.map(folder => <option key={folder.id} value={folder.id}>{folder.name}</option>)}</select>
+            <input value={folderDescription} onChange={event => setFolderDescription(event.target.value)} placeholder="Description (optional)" maxLength={5000} />
+            <button type="submit" disabled={busy}>Add folder</button>
+          </form>}
+          <div className="templates-wizard-folder-list">{version?.folders.map(folder => <div key={folder.id} style={{ paddingLeft: folder.parent_folder_id ? 20 : 0 }}>↳ {folder.name}{folder.parent_folder_id ? " · Subfolder" : " · Root"}</div>)}</div>
+          <div className="templates-wizard-actions"><button type="button" className="templates-secondary-button" onClick={() => setWizardStep(1)}>Back</button><button type="button" className="primary-button" disabled={!version?.folders.length} onClick={() => setWizardStep(3)}>Continue to roles</button></div>
+        </div>}
+        {wizardStep === 3 && <div className="templates-wizard-content">
+          <div><h3>Step 3 · Define work roles and map them to folders</h3><p>Create the work roles, then assign one or more roles to each folder as required or optional.</p></div>
+          {version && <>
+            <form className="templates-role-form" onSubmit={handleAddRole}><input required value={workRoleName} onChange={event => setWorkRoleName(event.target.value)} placeholder="Work role name" maxLength={120} /><input value={workRoleDescription} onChange={event => setWorkRoleDescription(event.target.value)} placeholder="Description (optional)" maxLength={5000} /><button type="submit" disabled={busy}>Add role</button></form>
+            <div className="templates-wizard-role-list">{version.work_roles.map(role => <span key={role.id}>{role.name}</span>)}</div>
+            {version.work_roles.length > 0 && version.folders.map(folder => <div className="templates-wizard-map-row" key={folder.id}><strong>{folder.name}</strong><select value={requirementRoles[folder.id] ?? ""} onChange={event => setRequirementRoles(current => ({ ...current, [folder.id]: event.target.value }))}><option value="">Select work role</option>{version.work_roles.map(role => <option key={role.id} value={role.id}>{role.name}</option>)}</select><label><input type="checkbox" checked={requirementRequired[folder.id] ?? true} onChange={event => setRequirementRequired(current => ({ ...current, [folder.id]: event.target.checked }))} /> Required</label><button type="button" className="templates-small-button" disabled={busy || !requirementRoles[folder.id]} onClick={() => void handleAddRequirement(folder)}>Map role</button><small>{folder.required_roles.map(item => version.work_roles.find(role => role.id === item.work_role_id)?.name).filter(Boolean).join(", ") || "No roles mapped yet"}</small></div>)}
+          </>}
+          <div className="templates-wizard-actions"><button type="button" className="templates-secondary-button" onClick={() => setWizardStep(2)}>Back</button><button type="button" className="primary-button" disabled={!version?.work_roles.length} onClick={() => { setShowCreate(false); setWizardStep(1); setNotice("Template structure and work-role setup saved as a draft. Review and publish the version when ready."); }}>Finish template setup</button></div>
+        </div>}
+      </section>}
 
       {loading && !templates.length ? <div className="loading-state">Loading templates…</div> : !templates.length ? <div className="empty-state"><div className="empty-icon">▤</div><h2>No templates yet</h2><p>Create a template to define the standard project folder and role structure.</p></div> : (
         <div className="templates-workspace">
