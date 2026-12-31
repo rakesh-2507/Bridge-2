@@ -86,6 +86,50 @@ function ProjectsPage({ projects, loading, error, onRetry }: { projects: Project
 
 
 
+
+function MembershipRequestReview({ request, folders, members, busy, onDecision }: {
+  request: MembershipRequest;
+  folders: ProjectFolder[];
+  members: ProjectMember[];
+  busy: boolean;
+  onDecision: (requestId: string, decision: "APPROVE" | "REJECT", reviewNote?: string, replacements?: Record<string, string>) => void;
+}) {
+  const [replacements, setReplacements] = useState<Record<string, string>>({});
+  const [reviewNote, setReviewNote] = useState("");
+  const requiredFolders = request.request_type === "LEAVE" ? folders.filter(folder =>
+    folder.assignments.some(item => item.project_member_id === request.project_member_id && item.is_key_person)
+  ) : [];
+  const replacementsReady = requiredFolders.every(folder => Boolean(replacements[folder.id]));
+  return (
+    <div className="membership-request-row">
+      <div className="membership-request-info">
+        <strong>{request.request_type} request</strong>
+        <small>User ID: {request.user_id}</small>
+        <p>{request.reason}</p>
+        <time>{new Date(request.created_at).toLocaleString()}</time>
+        {requiredFolders.length > 0 && <div className="membership-replacements">
+          <strong>Replacement Key Person required</strong>
+          {requiredFolders.map(folder => <label key={folder.id}>
+            <span>{folder.name}</span>
+            <select value={replacements[folder.id] ?? ""} onChange={event => setReplacements(current => ({ ...current, [folder.id]: event.target.value }))}>
+              <option value="">Choose active assignee</option>
+              {folder.assignments.filter(item => item.project_member_id !== request.project_member_id && !item.is_key_person).map(item => {
+                const member = members.find(candidate => candidate.id === item.project_member_id);
+                return <option key={item.id} value={item.project_member_id}>{member?.user_id ?? item.project_member_id}</option>;
+              })}
+            </select>
+          </label>)}
+        </div>}
+        <input className="membership-review-note" value={reviewNote} onChange={event => setReviewNote(event.target.value)} placeholder="Review note (required when rejecting)" aria-label="Review note" />
+      </div>
+      <div className="membership-request-actions">
+        <button disabled={busy || !replacementsReady} onClick={() => onDecision(request.id, "APPROVE", undefined, requiredFolders.length ? replacements : undefined)}>Approve</button>
+        <button className="reject-button" disabled={busy || reviewNote.trim().length < 3} onClick={() => onDecision(request.id, "REJECT", reviewNote.trim())}>Reject</button>
+      </div>
+    </div>
+  );
+}
+
 function FolderAssignmentManager({ token, projectId, folder, members, onChanged }: {
   token: string;
   projectId: string;
@@ -220,13 +264,14 @@ function ProjectDetailPage({ token, projects, projectsLoading, user }: { token: 
     }
   }
 
-  async function handleMembershipDecision(requestId: string, decision: "APPROVE" | "REJECT") {
+  async function handleMembershipDecision(requestId: string, decision: "APPROVE" | "REJECT", reviewNote?: string, replacements?: Record<string, string>) {
     setMemberActionBusy(true);
     setMemberActionError("");
     try {
-      await decideMembershipRequest(token, projectId, requestId, decision);
+      await decideMembershipRequest(token, projectId, requestId, decision, reviewNote, replacements);
       setMembershipRequests(await getMembershipRequests(token, projectId));
       setMembers(await getProjectMembers(token, projectId));
+      setFolders(await getProjectFolders(token, projectId));
     } catch (reason) {
       setMemberActionError(reason instanceof Error ? reason.message : "Could not review membership request");
     } finally {
@@ -293,10 +338,7 @@ function ProjectDetailPage({ token, projects, projectsLoading, user }: { token: 
       </section>}
       {project.coordinator_user_id === user.id && membershipRequests.length > 0 && <section className="dashboard-panel membership-requests-panel">
         <div className="dashboard-panel-heading"><div><h2>Membership requests</h2><p>Leave and rejoin requests awaiting review</p></div><span className="approval-count">{membershipRequests.length}</span></div>
-        <div className="member-list">{membershipRequests.map(request => <div className="membership-request-row" key={request.id}>
-          <div className="membership-request-info"><strong>{request.request_type} request</strong><small>User ID: {request.user_id}</small><p>{request.reason}</p><time>{new Date(request.created_at).toLocaleString()}</time></div>
-          <div className="membership-request-actions"><button disabled={memberActionBusy} onClick={() => void handleMembershipDecision(request.id, "APPROVE")}>Approve</button><button className="reject-button" disabled={memberActionBusy} onClick={() => void handleMembershipDecision(request.id, "REJECT")}>Reject</button></div>
-        </div>)}</div>
+        <div className="member-list">{membershipRequests.map(request => <MembershipRequestReview key={request.id} request={request} folders={folders} members={members} busy={memberActionBusy} onDecision={handleMembershipDecision} />)}</div>
       </section>}
 <section className="dashboard-panel project-documents-panel">
         <div className="dashboard-panel-heading"><div><h2>Documents</h2><p>Files shared in accessible project folders</p></div></div>
