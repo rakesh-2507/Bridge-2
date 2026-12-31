@@ -304,6 +304,323 @@ def get_template_version(
     }
 
 
+
+
+class TemplateFolderCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=180)
+    description: str | None = Field(default=None, max_length=5000)
+    parent_folder_id: uuid.UUID | None = None
+    sort_order: int = Field(default=0, ge=0)
+
+    @field_validator("name")
+    @classmethod
+    def clean_name(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("Folder name cannot be blank")
+        return value
+
+
+class TemplateFolderUpdate(BaseModel):
+    name: str = Field(min_length=1, max_length=180)
+    description: str | None = Field(default=None, max_length=5000)
+    parent_folder_id: uuid.UUID | None = None
+    sort_order: int = Field(default=0, ge=0)
+
+    @field_validator("name")
+    @classmethod
+    def clean_name(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("Folder name cannot be blank")
+        return value
+
+
+class TemplateWorkRoleCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    description: str | None = Field(default=None, max_length=5000)
+
+    @field_validator("name")
+    @classmethod
+    def clean_name(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("Work role name cannot be blank")
+        return value
+
+
+class TemplateScheduleUpsert(BaseModel):
+    duration_days: int = Field(gt=0, le=36500)
+
+
+class TemplateRoleRequirementCreate(BaseModel):
+    template_work_role_id: uuid.UUID
+    is_required: bool = True
+
+
+class TemplateDependencyCreate(BaseModel):
+    predecessor_folder_id: uuid.UUID
+    successor_folder_id: uuid.UUID
+    dependency_type: str = "FS"
+    lag_days: int = Field(default=0, ge=0, le=36500)
+
+    @field_validator("dependency_type")
+    @classmethod
+    def only_finish_to_start(cls, value: str) -> str:
+        if value != "FS":
+            raise ValueError("Only Finish-to-Start dependencies are supported")
+        return value
+
+
+def _draft_template_version(
+    db: Session, template_id: uuid.UUID, version_id: uuid.UUID
+) -> TemplateVersion:
+    version = db.scalar(
+        select(TemplateVersion)
+        .where(
+            TemplateVersion.id == version_id,
+            TemplateVersion.template_id == template_id,
+        )
+        .with_for_update()
+    )
+    if version is None:
+        raise HTTPException(status_code=404, detail="Template version not found")
+    if version.status != "DRAFT":
+        raise HTTPException(status_code=409, detail="Only draft template versions can be edited")
+    return version
+
+
+def _ensure_folder_parent(
+    db: Session, version_id: uuid.UUID, parent_id: uuid.UUID | None,
+    folder_id: uuid.UUID | None = None,
+) -> None:
+    if parent_id is None:
+        return
+    if parent_id == folder_id or db.scalar(
+        select(TemplateFolder.id).where(
+            TemplateFolder.id == parent_id,
+            TemplateFolder.template_version_id == version_id,
+        )
+    ) is None:
+        raise HTTPException(status_code=422, detail="Parent folder must belong to this template version")
+    if folder_id is not None:
+        descendants = {folder_id}
+        frontier = [folder_id]
+        while frontier:
+            children = db.scalars(
+                select(TemplateFolder.id).where(
+                    TemplateFolder.template_version_id == version_id,
+                    TemplateFolder.parent_folder_id.in_(frontier),
+                )
+            ).all()
+            new_children = [item for item in children if item not in descendants]
+            descendants.update(new_children)
+            frontier = new_children
+        if parent_id in descendants:
+            raise HTTPException(status_code=409, detail="Folder hierarchy cannot contain a cycle")
+
+
+@router.post("/{template_id}/versions/{version_id}/folders", status_code=status.HTTP_201_CREATED)
+def create_template_folder(
+    template_id: uuid.UUID, version_id: uuid.UUID, body: TemplateFolderCreate,
+    user: User = Depends(get_current_user), db: Session = Depends(get_db),
+) -> dict:
+    _require_admin(db, user)
+    _draft_template_version(db, template_id, version_id)
+    _ensure_folder_parent(db, version_id, body.parent_folder_id)
+    folder = TemplateFolder(
+        template_version_id=version_id, parent_folder_id=body.parent_folder_id,
+        name=body.name, description=body.description, sort_order=body.sort_order,
+    )
+    db.add(folder)
+    db.commit()
+    db.refresh(folder)
+    return {
+        "id": str(folder.id), "template_version_id": str(version_id),
+        "parent_folder_id": str(folder.parent_folder_id) if folder.parent_folder_id else None,
+        "name": folder.name, "description": folder.description, "sort_order": folder.sort_order,
+    }
+
+
+@router.patch("/{template_id}/versions/{version_id}/folders/{folder_id}")
+def update_template_folder(
+    template_id: uuid.UUID, version_id: uuid.UUID, folder_id: uuid.UUID,
+    body: TemplateFolderUpdate, user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    _require_admin(db, user)
+    _draft_template_version(db, template_id, version_id)
+    folder = db.scalar(select(TemplateFolder).where(
+        TemplateFolder.id == folder_id, TemplateFolder.template_version_id == version_id
+    ))
+    if folder is None:
+        raise HTTPException(status_code=404, detail="Template folder not found")
+    _ensure_folder_parent(db, version_id, body.parent_folder_id, folder_id)
+    folder.name = body.name
+    folder.description = body.description
+    folder.parent_folder_id = body.parent_folder_id
+    folder.sort_order = body.sort_order
+    db.commit()
+    return {"id": str(folder.id), "name": folder.name, "parent_folder_id": str(folder.parent_folder_id) if folder.parent_folder_id else None, "sort_order": folder.sort_order}
+
+
+@router.post("/{template_id}/versions/{version_id}/work-roles", status_code=status.HTTP_201_CREATED)
+def create_template_work_role(
+    template_id: uuid.UUID, version_id: uuid.UUID, body: TemplateWorkRoleCreate,
+    user: User = Depends(get_current_user), db: Session = Depends(get_db),
+) -> dict:
+    _require_admin(db, user)
+    _draft_template_version(db, template_id, version_id)
+    duplicate = db.scalar(select(TemplateWorkRole.id).where(
+        TemplateWorkRole.template_version_id == version_id,
+        TemplateWorkRole.name == body.name,
+    ))
+    if duplicate:
+        raise HTTPException(status_code=409, detail="Work role name already exists in this version")
+    role = TemplateWorkRole(
+        template_version_id=version_id, name=body.name, description=body.description
+    )
+    db.add(role)
+    db.commit()
+    db.refresh(role)
+    return {"id": str(role.id), "name": role.name, "description": role.description}
+
+
+@router.put("/{template_id}/versions/{version_id}/folders/{folder_id}/schedule")
+def upsert_template_folder_schedule(
+    template_id: uuid.UUID, version_id: uuid.UUID, folder_id: uuid.UUID,
+    body: TemplateScheduleUpsert, user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    _require_admin(db, user)
+    _draft_template_version(db, template_id, version_id)
+    folder = db.scalar(select(TemplateFolder.id).where(
+        TemplateFolder.id == folder_id, TemplateFolder.template_version_id == version_id
+    ))
+    if folder is None:
+        raise HTTPException(status_code=404, detail="Template folder not found")
+    schedule = db.scalar(select(TemplateFolderSchedule).where(
+        TemplateFolderSchedule.template_folder_id == folder_id
+    ))
+    if schedule is None:
+        schedule = TemplateFolderSchedule(
+            template_version_id=version_id, template_folder_id=folder_id,
+            duration_days=body.duration_days,
+        )
+        db.add(schedule)
+    else:
+        schedule.duration_days = body.duration_days
+    db.commit()
+    db.refresh(schedule)
+    return {"id": str(schedule.id), "template_folder_id": str(folder_id), "duration_days": schedule.duration_days}
+
+
+@router.post("/{template_id}/versions/{version_id}/folders/{folder_id}/role-requirements", status_code=status.HTTP_201_CREATED)
+def create_template_role_requirement(
+    template_id: uuid.UUID, version_id: uuid.UUID, folder_id: uuid.UUID,
+    body: TemplateRoleRequirementCreate, user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    _require_admin(db, user)
+    _draft_template_version(db, template_id, version_id)
+    folder_exists = db.scalar(select(TemplateFolder.id).where(
+        TemplateFolder.id == folder_id, TemplateFolder.template_version_id == version_id
+    ))
+    role_exists = db.scalar(select(TemplateWorkRole.id).where(
+        TemplateWorkRole.id == body.template_work_role_id,
+        TemplateWorkRole.template_version_id == version_id,
+    ))
+    if folder_exists is None or role_exists is None:
+        raise HTTPException(status_code=404, detail="Folder or work role not found in this version")
+    duplicate = db.scalar(select(TemplateFolderRoleRequirement.id).where(
+        TemplateFolderRoleRequirement.template_folder_id == folder_id,
+        TemplateFolderRoleRequirement.template_work_role_id == body.template_work_role_id,
+    ))
+    if duplicate:
+        raise HTTPException(status_code=409, detail="Role requirement already exists")
+    requirement = TemplateFolderRoleRequirement(
+        template_version_id=version_id, template_folder_id=folder_id,
+        template_work_role_id=body.template_work_role_id, is_required=body.is_required,
+    )
+    db.add(requirement)
+    db.commit()
+    return {"id": str(requirement.id), "template_folder_id": str(folder_id), "template_work_role_id": str(body.template_work_role_id), "is_required": requirement.is_required}
+
+
+@router.post("/{template_id}/versions/{version_id}/dependencies", status_code=status.HTTP_201_CREATED)
+def create_template_dependency(
+    template_id: uuid.UUID, version_id: uuid.UUID, body: TemplateDependencyCreate,
+    user: User = Depends(get_current_user), db: Session = Depends(get_db),
+) -> dict:
+    _require_admin(db, user)
+    _draft_template_version(db, template_id, version_id)
+    folder_ids = set(db.scalars(select(TemplateFolder.id).where(
+        TemplateFolder.template_version_id == version_id
+    )).all())
+    if body.predecessor_folder_id not in folder_ids or body.successor_folder_id not in folder_ids:
+        raise HTTPException(status_code=404, detail="Dependency folders must belong to this version")
+    if body.predecessor_folder_id == body.successor_folder_id:
+        raise HTTPException(status_code=422, detail="A folder cannot depend on itself")
+    duplicate = db.scalar(select(TemplateFolderDependency.id).where(
+        TemplateFolderDependency.template_version_id == version_id,
+        TemplateFolderDependency.predecessor_folder_id == body.predecessor_folder_id,
+        TemplateFolderDependency.successor_folder_id == body.successor_folder_id,
+    ))
+    if duplicate:
+        raise HTTPException(status_code=409, detail="Dependency already exists")
+    edges = db.execute(select(
+        TemplateFolderDependency.predecessor_folder_id,
+        TemplateFolderDependency.successor_folder_id,
+    ).where(TemplateFolderDependency.template_version_id == version_id)).all()
+    graph = {folder_id: [] for folder_id in folder_ids}
+    for predecessor, successor in edges:
+        graph[predecessor].append(successor)
+    graph[body.predecessor_folder_id].append(body.successor_folder_id)
+    visiting: set[uuid.UUID] = set()
+    visited: set[uuid.UUID] = set()
+
+    def has_cycle(node: uuid.UUID) -> bool:
+        if node in visiting:
+            return True
+        if node in visited:
+            return False
+        visiting.add(node)
+        if any(has_cycle(child) for child in graph[node]):
+            return True
+        visiting.remove(node)
+        visited.add(node)
+        return False
+
+    if any(has_cycle(node) for node in folder_ids):
+        raise HTTPException(status_code=409, detail="Dependency would create a cycle")
+    dependency = TemplateFolderDependency(
+        template_version_id=version_id,
+        predecessor_folder_id=body.predecessor_folder_id,
+        successor_folder_id=body.successor_folder_id,
+        dependency_type=body.dependency_type, lag_days=body.lag_days,
+    )
+    db.add(dependency)
+    db.commit()
+    return {"id": str(dependency.id), "predecessor_folder_id": str(dependency.predecessor_folder_id), "successor_folder_id": str(dependency.successor_folder_id), "dependency_type": dependency.dependency_type, "lag_days": dependency.lag_days}
+
+
+@router.delete("/{template_id}/versions/{version_id}/dependencies/{dependency_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_template_dependency(
+    template_id: uuid.UUID, version_id: uuid.UUID, dependency_id: uuid.UUID,
+    user: User = Depends(get_current_user), db: Session = Depends(get_db),
+) -> None:
+    _require_admin(db, user)
+    _draft_template_version(db, template_id, version_id)
+    dependency = db.scalar(select(TemplateFolderDependency).where(
+        TemplateFolderDependency.id == dependency_id,
+        TemplateFolderDependency.template_version_id == version_id,
+    ))
+    if dependency is None:
+        raise HTTPException(status_code=404, detail="Template dependency not found")
+    db.delete(dependency)
+    db.commit()
+
+
 @router.post("/{template_id}/versions/{version_id}/publish")
 def publish_template_version(
     template_id: uuid.UUID,
