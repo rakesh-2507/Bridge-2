@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import PageContext from "../../../shared/components/PageContext";
 import { createProject, getEligibleCoordinators, getProjectTemplates, type CoordinatorOption, type ProjectTemplateOption } from "../api/projectApi";
@@ -12,7 +12,7 @@ export default function ProjectCreatePage({ token, onCreated }: { token: string;
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [templateVersionId, setTemplateVersionId] = useState("");
-  const [startDate, setStartDate] = useState(new Date().toISOString().slice(0, 10));
+  const [startDate, setStartDate] = useState(new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10));
   const [coordinatorId, setCoordinatorId] = useState("");
   const [loadingOptions, setLoadingOptions] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -40,7 +40,7 @@ export default function ProjectCreatePage({ token, onCreated }: { token: string;
     [templates, templateVersionId],
   );
 
-  async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setSaving(true);
     setError("");
