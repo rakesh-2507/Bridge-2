@@ -156,7 +156,7 @@ export default function App() {
           <Route path="/" element={<OverviewPage user={user} summary={dashboard} loading={dashboardLoading} error={dashboardError} onRetry={() => void loadDashboard(token)} />} />
           <Route path="/projects" element={<ProjectsPage projects={projects} loading={loading} error={projectsError} onRetry={() => void loadWorkspace(token)} isAdmin={user.system_roles.includes("ADMIN")} onCreate={() => navigate("/projects/create")} />} />
           <Route path="/projects/create" element={user.system_roles.includes("ADMIN") ? <ProjectCreatePage token={token} onCreated={() => void loadWorkspace(token)} /> : <PlaceholderPage title="Access restricted" />} />
-          <Route path="/projects/:projectId" element={<ProjectViewPage token={token} projects={projects} projectsLoading={loading} user={user} />} />
+          <Route path="/projects/:projectId" element={<ProjectViewPage token={token} projects={projects} projectsLoading={loading} user={user} onProjectUpdated={async () => { await loadWorkspace(token); }} />} />
           <Route path="/templates" element={<PlaceholderPage title="Templates" />} />
           <Route path="/team" element={<PlaceholderPage title="Team" />} />
           <Route path="/reports" element={<PlaceholderPage title="Reports" />} />
