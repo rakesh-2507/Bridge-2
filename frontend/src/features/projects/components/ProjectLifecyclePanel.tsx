@@ -14,9 +14,10 @@ function formatDate(value: string) {
   return new Date(value).toLocaleString();
 }
 
-export default function ProjectLifecyclePanel({ token, project, onUpdated }: {
+export default function ProjectLifecyclePanel({ token, project, canActivate, onUpdated }: {
   token: string;
   project: Project;
+  canActivate: boolean;
   onUpdated: () => Promise<void> | void;
 }) {
   const [history, setHistory] = useState<ProjectLifecycleAuditItem[]>([]);
@@ -63,10 +64,10 @@ export default function ProjectLifecyclePanel({ token, project, onUpdated }: {
   return <section className="project-lifecycle-panel">
     <div className="project-lifecycle-copy">
       <div><span className="eyebrow">PROJECT LIFECYCLE</span><h2>Project controls</h2></div>
-      <p>{isDraft ? "Activate after every official folder has an assignee, one Key Person and a valid schedule. Required work roles must also be assigned." : isActive ? "The project is active and its schedule is running." : isOnHold ? "The project is paused. Resume when work can continue." : "This project is in a terminal state."}</p>
+      <p>{isDraft ? (canActivate ? "Complete work-role assignments, folder schedules, dependencies and Key Person assignments before activating this project." : "The project has been created. The assigned Coordinator will configure work roles, folder schedules, dependencies and Key Persons before activation.") : isActive ? "The project is active and its schedule is running." : isOnHold ? "The project is paused. Resume when work can continue." : "This project is in a terminal state."}</p>
     </div>
     <div className="project-lifecycle-actions">
-      {isDraft && <button className="primary-button" disabled={busy} onClick={() => void runAction(() => activateProject(token, project.id))}>{busy ? "Please wait…" : "Activate project"}</button>}
+      {isDraft && canActivate && <button className="primary-button" disabled={busy} onClick={() => void runAction(() => activateProject(token, project.id))}>{busy ? "Please wait…" : "Activate project"}</button>}
       {isActive && <><button className="secondary-button" disabled={busy} onClick={() => void runAction(() => holdProject(token, project.id))}>Put on hold</button><button className="primary-button" disabled={busy || !canComplete} title={!canComplete ? "Calculated project progress must reach 100%" : "Complete project"} onClick={() => void runAction(() => completeProject(token, project.id))}>Complete project</button></>}
       {isOnHold && <button className="primary-button" disabled={busy} onClick={() => void runAction(() => resumeProject(token, project.id))}>Resume project</button>}
       <button className="lifecycle-history-toggle" onClick={() => setHistoryOpen(value => !value)}>{historyOpen ? "Hide history" : "View history"}</button>
