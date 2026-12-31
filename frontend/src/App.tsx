@@ -12,7 +12,9 @@ import ProjectCreatePage from "./features/projects/pages/ProjectCreatePage";
 import OverviewPage from "./features/dashboard/pages/OverviewPage";
 import LoginPage from "./features/auth/pages/LoginPage";
 import UsersPage from "./features/users/pages/UsersPage";
-import TemplatesPage from "./features/templates/pages/TemplatesPage";
+import TemplateLibraryPage from "./features/templates/pages/TemplateLibraryPage";
+import TemplateCreatePage from "./features/templates/pages/TemplateCreatePage";
+import TemplateViewPage from "./features/templates/pages/TemplateViewPage";
 import TemplateCreatePage from "./features/templates/pages/TemplateCreatePage";
 import TemplateViewPage from "./features/templates/pages/TemplateViewPage";
 
@@ -84,7 +86,7 @@ export default function App() {
           <Route path="/projects" element={<ProjectsPage projects={projects} loading={loading} error={projectsError} onRetry={() => void loadWorkspace(token)} isAdmin={user.system_roles.includes("ADMIN")} onCreate={() => navigate("/projects/create")} />} />
           <Route path="/projects/create" element={user.system_roles.includes("ADMIN") ? <ProjectCreatePage token={token} onCreated={async () => { await loadWorkspace(token); }} /> : <PlaceholderPage title="Access restricted" />} />
           <Route path="/projects/:projectId" element={<ProjectViewPage token={token} projects={projects} projectsLoading={loading} user={user} onProjectUpdated={async () => { await loadWorkspace(token); }} />} />
-          <Route path="/templates" element={user.system_roles.includes("ADMIN") ? <TemplatesPage token={token} /> : <PlaceholderPage title="Access restricted" />} />
+          <Route path="/templates" element={user.system_roles.includes("ADMIN") ? <TemplateLibraryPage token={token} /> : <PlaceholderPage title="Access restricted" />} />
           <Route path="/templates/create" element={user.system_roles.includes("ADMIN") ? <TemplateCreatePage token={token} /> : <PlaceholderPage title="Access restricted" />} />
           <Route path="/templates/:templateId" element={user.system_roles.includes("ADMIN") ? <TemplateViewPage token={token} /> : <PlaceholderPage title="Access restricted" />} />
           <Route path="/team" element={user.system_roles.includes("ADMIN") ? <UsersPage token={token} /> : <PlaceholderPage title="Access restricted" />} />
