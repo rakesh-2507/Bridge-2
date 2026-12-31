@@ -127,7 +127,7 @@ def setup_data(db: Session) -> dict[str, object]:
     }
 
 
-def test_template_instantiation_copies_hierarchy_schedules_and_dependencies(
+def test_template_instantiation_copies_only_folder_hierarchy(
     db: Session, setup_data: dict[str, object]
 ) -> None:
     project = instantiate_project_template(db, setup_data["project"].id)
@@ -138,32 +138,15 @@ def test_template_instantiation_copies_hierarchy_schedules_and_dependencies(
     child = by_template[setup_data["child_template"].id]
     sibling = by_template[setup_data["sibling_template"].id]
     assert child.parent_folder_id == root.id
-    schedules = {
-        item.project_folder_id: item
-        for item in db.scalars(select(FolderSchedule).where(FolderSchedule.project_id == project.id))
-    }
-    assert schedules[root.id].planned_start_date == date(2027, 1, 1)
-    assert schedules[root.id].planned_end_date == date(2027, 1, 20)
-    assert schedules[child.id].planned_start_date == date(2027, 1, 1)
-    assert schedules[child.id].planned_end_date == date(2027, 1, 4)
-    assert schedules[sibling.id].planned_start_date == date(2027, 1, 5)
-    assert schedules[sibling.id].planned_end_date == date(2027, 1, 6)
+    schedules = db.scalars(
+        select(FolderSchedule).where(FolderSchedule.project_id == project.id)
+    ).all()
     dependencies = db.scalars(
         select(ScheduleDependency).where(ScheduleDependency.project_id == project.id)
     ).all()
-    assert len(dependencies) == 1
-    assert project.calculated_end_date == date(2027, 1, 20)
-
-
-def test_instantiation_rejects_missing_template_schedule(
-    db: Session, setup_data: dict[str, object]
-) -> None:
-    db.query(TemplateFolderSchedule).filter_by(
-        template_folder_id=setup_data["child_template"].id
-    ).delete()
-    db.flush()
-    with pytest.raises(ProjectSetupError, match="Every template folder"):
-        instantiate_project_template(db, setup_data["project"].id)
+    assert schedules == []
+    assert dependencies == []
+    assert project.calculated_end_date is None
 
 
 def test_role_mapping_creates_direct_assignment_and_auto_selects_key_person(
@@ -231,6 +214,21 @@ def test_activation_succeeds_after_every_folder_has_direct_assignee_and_key_pers
             is_key_person=True,
         ),
     ])
+    db.flush()
+    for folder in db.scalars(
+        select(ProjectFolder).where(ProjectFolder.project_id == project.id)
+    ).all():
+        db.add(
+            FolderSchedule(
+                project_id=project.id,
+                project_folder_id=folder.id,
+                folder_source="TEMPLATE",
+                planned_start_date=date(2027, 1, 1),
+                planned_end_date=date(2027, 1, 5),
+                duration_days=5,
+            )
+        )
+    project.calculated_end_date = date(2027, 1, 5)
     db.flush()
     activated = activate_project(db, project.id)
     assert activated.status == "ACTIVE"
