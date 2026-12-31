@@ -203,24 +203,29 @@ export default function ProjectViewPage({ token, projects, projectsLoading, user
             </div> : <div className="panel-empty">No folders are available in this project.</div>}
           </section>
 
-          {isCoordinator && (
+          {(isAdmin || isCoordinator) && (
             <section className="dashboard-panel project-members-panel">
-              <div className="dashboard-panel-heading"><div><h2>Project members</h2><p>{members.length} active members · Coordinator management</p></div></div>
-              <div className="add-member-form">
-                <UserPicker token={token} projectId={projectId} selectedUser={selectedMember} onSelect={setSelectedMember} disabled={memberActionBusy} />
-                <button type="button" onClick={() => void handleAddMember()} disabled={memberActionBusy || !selectedMember}>
-                  {memberActionBusy ? "Please wait…" : "Add member"}
-                </button>
-              </div>
-              {memberActionError && <div className="error-banner">{memberActionError}</div>}
+              <div className="dashboard-panel-heading"><div><h2>Project members</h2><p>{members.length} active members · {isAdmin ? "Admin-managed membership" : "Members available for role assignment"}</p></div></div>
+              {isAdmin && project.status === "DRAFT" && (
+                <>
+                  <div className="add-member-form">
+                    <UserPicker token={token} projectId={projectId} selectedUser={selectedMember} onSelect={setSelectedMember} disabled={memberActionBusy} />
+                    <button type="button" onClick={() => void handleAddMember()} disabled={memberActionBusy || !selectedMember}>
+                      {memberActionBusy ? "Please wait…" : "Add member"}
+                    </button>
+                  </div>
+                  <p className="project-create-notice">Add active organization users here. The Coordinator can then assign them to the template work roles.</p>
+                </>
+              )}
+              {memberActionError && isAdmin && <div className="error-banner">{memberActionError}</div>}
               {members.length ? <div className="member-list">{members.map(member => (
                 <div className="member-row" key={member.id}>
                   <span className="member-avatar">{member.full_name.trim().slice(0, 1).toUpperCase()}</span>
                   <div><strong>{member.full_name}</strong><small>{member.email} · Project member</small></div>
                   <span className="member-status">{member.status}</span>
                 </div>
-              ))}</div> : <div className="panel-empty">No active members have been added yet.</div>}
-              {project.status === "DRAFT" && <ProjectRoleAssignmentManager token={token} projectId={projectId} members={members} onChanged={async () => { setFolders(await getProjectFolders(token, projectId)); }} />}
+              ))}</div> : <div className="panel-empty">{isAdmin ? "No project members have been added yet. Add members when the project team is ready." : "The Admin has not added project members yet."}</div>}
+              {isCoordinator && project.status === "DRAFT" && <ProjectRoleAssignmentManager token={token} projectId={projectId} members={members} onChanged={async () => { setFolders(await getProjectFolders(token, projectId)); }} />}
             </section>
           )}
 
