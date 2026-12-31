@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { ProjectFolder, ProjectMember } from "../types";
 import { addFolderAssignment, setFolderKeyPerson, revokeFolderAssignment } from "../api/projectApi";
 
-export function FolderAssignmentManager({ token, projectId, folder, members, onChanged }: {
+export default function FolderAssignmentManager({ token, projectId, folder, members, onChanged }: {
   token: string;
   projectId: string;
   folder: ProjectFolder;
