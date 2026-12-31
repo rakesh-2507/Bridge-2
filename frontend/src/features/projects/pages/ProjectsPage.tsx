@@ -16,7 +16,7 @@ function ProjectCard({ project }: { project: Project }) {
   );
 }
 
-function ProjectsPage({ projects, loading, error, onRetry }: { projects: Project[]; loading: boolean; error: string; onRetry: () => void }) {
+export default function ProjectsPage({ projects, loading, error, onRetry }: { projects: Project[]; loading: boolean; error: string; onRetry: () => void }) {
   return (
     <section className="page">
       <PageContext title="Projects" />
