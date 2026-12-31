@@ -60,8 +60,14 @@ def dashboard_summary(
 ) -> dict[str, object]:
     """Return projects, roles, assigned work, deadlines and approvals for this user."""
     is_admin = _has_role(db, user.id, "ADMIN")
-    is_coordinator = _has_role(db, user.id, "COORDINATOR")
-    is_member = _has_role(db, user.id, "PROJECT_MEMBER")
+    is_coordinator = db.scalar(select(ProjectCoordinatorAssignment.id).where(
+        ProjectCoordinatorAssignment.coordinator_user_id == user.id,
+        ProjectCoordinatorAssignment.is_active.is_(True),
+    )) is not None
+    is_member = db.scalar(select(ProjectMember.id).where(
+        ProjectMember.user_id == user.id,
+        ProjectMember.status == "ACTIVE",
+    )) is not None
 
     coordinator_rows = (
         db.scalars(
