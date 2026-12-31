@@ -27,9 +27,8 @@ export default function TemplatesPage({ token, creationOnly = false }: { token: 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [showCreate, setShowCreate] = useState(creationOnly);
+  const [showCreate] = useState(creationOnly);
   const [wizardStep, setWizardStep] = useState<1 | 2 | 3>(1);
-  const [createdTemplateReady, setCreatedTemplateReady] = useState(false);
   const [templateName, setTemplateName] = useState("");
   const [templateDescription, setTemplateDescription] = useState("");
   const [folderName, setFolderName] = useState("");
@@ -240,7 +239,7 @@ export default function TemplatesPage({ token, creationOnly = false }: { token: 
         {!creationOnly && <button className="primary-button templates-create-trigger" type="button" onClick={() => navigate("/templates/create")}>＋ New template</button>}
       </div>
       {error && <div className="error-banner">{error} <button className="text-button" type="button" onClick={() => void refreshVersion()}>Retry</button></div>}
-      {notice && <div className="templates-notice">{notice}{createdTemplateReady && <button type="button" className="primary-button" onClick={() => navigate("/projects/create")}>Continue to project setup</button>}</div>}
+      {notice && <div className="templates-notice">{notice}</div>}
       {showCreate && <section className="dashboard-panel templates-create-form templates-wizard">
         <div className="templates-wizard-progress">
           {[["1", "Template details"], ["2", "Folders"], ["3", "Work roles"]].map(([number, label], index) => <div key={number} className={wizardStep === index + 1 ? "templates-wizard-step active" : wizardStep > index + 1 ? "templates-wizard-step complete" : "templates-wizard-step"}><span>{number}</span><strong>{label}</strong></div>)}
