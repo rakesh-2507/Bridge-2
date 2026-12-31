@@ -1,4 +1,4 @@
-import type { Project } from "../../../api";
+import type { Project } from "../api/projectApi";
 import PageContext from "../../../shared/components/PageContext";
 import StatusPill from "../../../shared/components/StatusPill";
 
