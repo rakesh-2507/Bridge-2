@@ -67,3 +67,10 @@
 .folder-assignment-empty,.key-person-warning{font-size:9px;color:#a87943}
 .folder-assignment-error{font-size:9px;color:#b64e48;line-height:1.4}
 @media(max-width:600px){.folder-assignment-manager{padding-left:12px}.folder-assignment-item{align-items:flex-start}.folder-assignment-item select{max-width:100%}.folder-add-assignment select{flex:1;min-width:0}}
+
+.membership-replacements{display:grid;gap:7px;margin:8px 0;padding:10px;border:1px solid #f1e4d9;border-radius:8px;background:#fffaf6}
+.membership-replacements>strong{font-size:9px;color:#a85a25}
+.membership-replacements label{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:9px;color:#777}
+.membership-replacements select,.membership-review-note{height:30px;min-width:0;border:1px solid var(--line);border-radius:6px;background:#fff;padding:0 8px;font-size:9px;color:#555}
+.membership-review-note{width:100%;margin-top:5px}
+@media(max-width:600px){.membership-replacements label{align-items:stretch;flex-direction:column}.membership-replacements select{width:100%}}
