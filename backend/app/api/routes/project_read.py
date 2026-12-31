@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from app.api.routes.auth import get_current_user
 from app.db.dependencies import get_db
 from app.models.document import Document, DocumentVersion
-from app.models.identity import SystemRole, User, UserSystemRole
+from app.models.identity import User
 from app.models.project import (
     FolderAssignment,
     FolderSchedule,
@@ -22,15 +22,6 @@ from app.models.project import (
 )
 
 router = APIRouter(prefix="/projects", tags=["project workspace"])
-
-
-def _has_role(db: Session, user_id: uuid.UUID, code: str) -> bool:
-    return db.scalar(
-        select(UserSystemRole.user_id)
-        .join(SystemRole, SystemRole.id == UserSystemRole.role_id)
-        .where(UserSystemRole.user_id == user_id, SystemRole.code == code)
-        .limit(1)
-    ) is not None
 
 
 def _folder_has_deleted_ancestor(
@@ -63,7 +54,6 @@ def _project_read_scope(
         raise HTTPException(status_code=404, detail="Project not found")
     if _has_role(db, user.id, "ADMIN"):
         return project, None
-    if _has_role(db, user.id, "COORDINATOR"):
         assigned = db.scalar(
             select(ProjectCoordinatorAssignment.id).where(
                 ProjectCoordinatorAssignment.project_id == project_id,
@@ -73,16 +63,15 @@ def _project_read_scope(
         )
         if assigned is not None:
             return project, None
-    if _has_role(db, user.id, "PROJECT_MEMBER"):
-        member = db.scalar(
+    member = db.scalar(
             select(ProjectMember).where(
                 ProjectMember.project_id == project_id,
                 ProjectMember.user_id == user.id,
                 ProjectMember.status == "ACTIVE",
             )
         )
-        if member is not None:
-            return project, member.id
+    if member is not None:
+        return project, member.id
     raise HTTPException(status_code=404, detail="Project not found")
 
 
