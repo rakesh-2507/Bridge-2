@@ -108,6 +108,36 @@ def api_data() -> Generator[tuple[TestClient, Session, dict[str, object]], None,
     engine.dispose()
 
 
+def configure_project_test_schedules(db: Session, project_id: uuid.UUID) -> None:
+    """Configure project-owned schedules in tests, independently of the template."""
+    project = db.get(Project, project_id)
+    assert project is not None
+    folders = db.scalars(
+        select(ProjectFolder).where(ProjectFolder.project_id == project_id)
+    ).all()
+    existing = {
+        item.project_folder_id
+        for item in db.scalars(
+            select(FolderSchedule).where(FolderSchedule.project_id == project_id)
+        ).all()
+    }
+    for folder in folders:
+        if folder.id not in existing:
+            db.add(
+                FolderSchedule(
+                    project_id=project_id,
+                    project_folder_id=folder.id,
+                    folder_source="TEMPLATE",
+                    planned_start_date=project.start_date,
+                    planned_end_date=project.start_date + timedelta(days=4),
+                    duration_days=5,
+                )
+            )
+    if folders:
+        project.calculated_end_date = project.start_date + timedelta(days=4)
+    db.commit()
+
+
 def test_admin_creates_project_from_published_template(api_data) -> None:
     client, db, data = api_data
     from app.core.security import hash_password
@@ -959,6 +989,7 @@ def test_member_creates_and_renames_only_own_folder_in_assigned_area(api_data) -
         },
     )
     assert role.status_code == 201, role.text
+    configure_project_test_schedules(db, uuid.UUID(project_id))
     activated = client.post(f"/api/v1/projects/{project_id}/activate", headers=coordinator_headers)
     assert activated.status_code == 200, activated.text
 
@@ -1048,6 +1079,7 @@ def test_project_member_uploads_valid_file_and_rejects_invalid_file_independentl
         },
     )
     assert role.status_code == 201, role.text
+    configure_project_test_schedules(db, uuid.UUID(project_id))
     activated = client.post(f"/api/v1/projects/{project_id}/activate", headers=coordinator_headers)
     assert activated.status_code == 200, activated.text
 
@@ -1676,6 +1708,7 @@ def test_coordinator_can_hold_and_resume_project_schedule(api_data) -> None:
         },
     )
     assert role.status_code == 201, role.text
+    configure_project_test_schedules(db, uuid.UUID(project_id))
     activated = client.post(f"/api/v1/projects/{project_id}/activate", headers=headers)
     assert activated.status_code == 200, activated.text
 
@@ -1815,6 +1848,7 @@ def test_admin_can_manage_project_lifecycle(api_data) -> None:
     )
     assert role.status_code == 201, role.text
     # Admin may activate any project, matching Admin hold/resume lifecycle access.
+    configure_project_test_schedules(db, uuid.UUID(project_id))
     activated = client.post(f"/api/v1/projects/{project_id}/activate", headers=headers)
     assert activated.status_code == 200, activated.text
     assert activated.json()["status"] == "ACTIVE"
@@ -2018,6 +2052,7 @@ def test_project_completion_requires_100_percent_and_coordinator_confirmation(ap
         },
     )
     assert role.status_code == 201, role.text
+    configure_project_test_schedules(db, uuid.UUID(project_id))
     activated = client.post(
         f"/api/v1/projects/{project_id}/activate", headers=coordinator_headers
     )
@@ -2133,6 +2168,7 @@ def test_overdue_folder_lock_and_delay_request_history(api_data) -> None:
         },
     )
     assert role.status_code == 201, role.text
+    configure_project_test_schedules(db, uuid.UUID(project_id))
     activated = client.post(
         f"/api/v1/projects/{project_id}/activate", headers=coordinator_headers
     )
