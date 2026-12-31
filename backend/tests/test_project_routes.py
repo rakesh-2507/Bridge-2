@@ -550,13 +550,22 @@ def test_project_member_can_leave_when_not_key_person_and_history_is_preserved(a
         "/api/v1/auth/login",
         json={"email": data["member2"].email, "password": "Api-Test-Password-42"},
     ).json()["access_token"]
-    left = client.post(
-        f"/api/v1/projects/{project_id}/members/me/leave",
-        headers={"Authorization": f"Bearer {member_token}"},
+    member_headers = {"Authorization": f"Bearer {member_token}"}
+    leave_request = client.post(
+        f"/api/v1/projects/{project_id}/members/me/leave-requests",
+        headers=member_headers,
+        json={"reason": "I need to leave this project"},
     )
-    assert left.status_code == 200, left.text
-    assert left.json()["status"] == "LEFT"
-    assert left.json()["left_at"] is not None
+    assert leave_request.status_code == 201, leave_request.text
+    assert leave_request.json()["status"] == "PENDING"
+
+    approved = client.post(
+        f"/api/v1/projects/{project_id}/membership-requests/{leave_request.json()['id']}/decision",
+        headers=coordinator_headers,
+        json={"decision": "APPROVE"},
+    )
+    assert approved.status_code == 200, approved.text
+    assert approved.json()["status"] == "APPROVED"
 
     left_member_id = uuid.UUID(second.json()["id"])
     assert db.get(ProjectMember, left_member_id).status == "LEFT"
@@ -619,11 +628,20 @@ def test_project_member_key_person_cannot_leave_without_coordinator_replacement(
         "/api/v1/auth/login",
         json={"email": data["member"].email, "password": "Api-Test-Password-42"},
     ).json()["access_token"]
-    blocked = client.post(
-        f"/api/v1/projects/{project_id}/members/me/leave",
-        headers={"Authorization": f"Bearer {member_token}"},
+    member_headers = {"Authorization": f"Bearer {member_token}"}
+    leave_request = client.post(
+        f"/api/v1/projects/{project_id}/members/me/leave-requests",
+        headers=member_headers,
+        json={"reason": "I need to leave this project"},
     )
-    assert blocked.status_code == 409
+    assert leave_request.status_code == 201, leave_request.text
+    blocked = client.post(
+        f"/api/v1/projects/{project_id}/membership-requests/{leave_request.json()['id']}/decision",
+        headers={"Authorization": f"Bearer {coordinator_token}"},
+        json={"decision": "APPROVE"},
+    )
+    assert blocked.status_code == 409, blocked.text
+    assert "replacement Key Person" in blocked.json()["detail"]
     assert db.get(ProjectMember, uuid.UUID(added.json()["id"])).status == "ACTIVE"
 
 
