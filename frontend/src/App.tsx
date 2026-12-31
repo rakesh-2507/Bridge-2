@@ -3,7 +3,7 @@ import { NavLink, Route, Routes, useNavigate } from "react-router-dom";
 import { getDashboardSummary, type DashboardSummary } from "./api";
 import NotificationCenter from "./features/notifications/components/NotificationCenter";
 import { useAuth } from "./features/auth/AuthProvider";
-import { getProjects } from "./features/projects/api/projectApi";
+import { deleteDraftProject, getProjects } from "./features/projects/api/projectApi";
 import type { Project } from "./features/projects/types";
 import PageContext from "./shared/components/PageContext";
 import ProjectsPage from "./features/projects/pages/ProjectsPage";
@@ -81,7 +81,7 @@ export default function App() {
         <main className="main-area">
         <Routes>
           <Route path="/" element={<OverviewPage user={user} summary={dashboard} loading={dashboardLoading} error={dashboardError} onRetry={() => void loadDashboard(token)} />} />
-          <Route path="/projects" element={<ProjectsPage projects={projects} loading={loading} error={projectsError} onRetry={() => void loadWorkspace(token)} isAdmin={user.system_roles.includes("ADMIN")} onCreate={() => navigate("/projects/create")} />} />
+          <Route path="/projects" element={<ProjectsPage projects={projects} loading={loading} error={projectsError} onRetry={() => void loadWorkspace(token)} isAdmin={user.system_roles.includes("ADMIN")} onCreate={() => navigate("/projects/create")} onDelete={async projectId => { await deleteDraftProject(token, projectId); await loadWorkspace(token); }} />} />
           <Route path="/projects/create" element={user.system_roles.includes("ADMIN") ? <ProjectCreatePage token={token} onCreated={async () => { await loadWorkspace(token); }} /> : <PlaceholderPage title="Access restricted" />} />
           <Route path="/projects/:projectId" element={<ProjectViewPage token={token} projects={projects} projectsLoading={loading} user={user} onProjectUpdated={async () => { await loadWorkspace(token); }} />} />
           <Route path="/templates" element={user.system_roles.includes("ADMIN") ? <TemplateLibraryPage token={token} /> : <PlaceholderPage title="Access restricted" />} />
