@@ -2727,3 +2727,157 @@ def test_project_reopen_supports_reset_and_preserve_progress(api_data) -> None:
     ))
     assert notice is not None
 
+
+
+def test_membership_leave_and_rejoin_requests_preserve_membership_cycles(api_data) -> None:
+    client, db, data = api_data
+    from app.core.security import hash_password
+    from app.models.project import ProjectMemberRequest
+
+    for key in ("admin", "coordinator", "member"):
+        data[key].password_hash = hash_password("Api-Test-Password-42")
+    db.commit()
+    admin_token = client.post("/api/v1/auth/login", json={
+        "email": data["admin"].email, "password": "Api-Test-Password-42"
+    }).json()["access_token"]
+    coordinator_token = client.post("/api/v1/auth/login", json={
+        "email": data["coordinator"].email, "password": "Api-Test-Password-42"
+    }).json()["access_token"]
+    member_token = client.post("/api/v1/auth/login", json={
+        "email": data["member"].email, "password": "Api-Test-Password-42"
+    }).json()["access_token"]
+    admin_headers = {"Authorization": f"Bearer {admin_token}"}
+    coordinator_headers = {"Authorization": f"Bearer {coordinator_token}"}
+    member_headers = {"Authorization": f"Bearer {member_token}"}
+    created = client.post("/api/v1/projects", headers=admin_headers, json={
+        "project_code": "MEMREQ-001",
+        "name": "Membership Request Project",
+        "template_version_id": str(data["template_version"].id),
+        "start_date": "2027-01-01",
+        "coordinator_user_id": str(data["coordinator"].id),
+    })
+    assert created.status_code == 201, created.text
+    project_id = created.json()["id"]
+    added = client.post(
+        f"/api/v1/projects/{project_id}/members",
+        headers=coordinator_headers,
+        json={"user_id": str(data["member"].id)},
+    )
+    assert added.status_code == 201, added.text
+    original_member_id = added.json()["id"]
+
+    leave = client.post(
+        f"/api/v1/projects/{project_id}/members/me/leave-requests",
+        headers=member_headers,
+        json={"reason": "I need to leave this project"},
+    )
+    assert leave.status_code == 201, leave.text
+    assert leave.json()["status"] == "PENDING"
+    duplicate = client.post(
+        f"/api/v1/projects/{project_id}/members/me/leave-requests",
+        headers=member_headers,
+        json={"reason": "Another leave request"},
+    )
+    assert duplicate.status_code == 409
+    pending_list = client.get(
+        f"/api/v1/projects/{project_id}/membership-requests?request_status=PENDING",
+        headers=coordinator_headers,
+    )
+    assert pending_list.status_code == 200, pending_list.text
+    assert len(pending_list.json()) == 1
+
+    approved_leave = client.post(
+        f"/api/v1/projects/{project_id}/membership-requests/{leave.json()['id']}/decision",
+        headers=coordinator_headers,
+        json={"decision": "APPROVE"},
+    )
+    assert approved_leave.status_code == 200, approved_leave.text
+    assert approved_leave.json()["status"] == "APPROVED"
+    old_member = db.get(ProjectMember, uuid.UUID(original_member_id))
+    assert old_member is not None and old_member.status == "LEFT"
+    assert old_member.left_at is not None
+
+    rejoin = client.post(
+        f"/api/v1/projects/{project_id}/members/me/rejoin-requests",
+        headers=member_headers,
+        json={"reason": "I would like to rejoin the project"},
+    )
+    assert rejoin.status_code == 201, rejoin.text
+    assert rejoin.json()["request_type"] == "REJOIN"
+    approved_rejoin = client.post(
+        f"/api/v1/projects/{project_id}/membership-requests/{rejoin.json()['id']}/decision",
+        headers=coordinator_headers,
+        json={"decision": "APPROVE"},
+    )
+    assert approved_rejoin.status_code == 200, approved_rejoin.text
+    assert approved_rejoin.json()["status"] == "APPROVED"
+    assert approved_rejoin.json()["project_member_id"] == original_member_id
+    cycles = db.scalars(select(ProjectMember).where(
+        ProjectMember.project_id == uuid.UUID(project_id),
+        ProjectMember.user_id == data["member"].id,
+    ).order_by(ProjectMember.joined_at, ProjectMember.created_at)).all()
+    assert len(cycles) == 2
+    assert cycles[0].status == "LEFT"
+    assert cycles[1].status == "ACTIVE"
+    assert cycles[0].id != cycles[1].id
+    assert db.scalar(select(ProjectMemberRequest).where(
+        ProjectMemberRequest.id == uuid.UUID(rejoin.json()["id"])
+    )).reviewed_at is not None
+
+
+def test_membership_request_rejection_and_withdrawal_do_not_change_membership(api_data) -> None:
+    client, db, data = api_data
+    from app.core.security import hash_password
+    for key in ("admin", "coordinator", "member"):
+        data[key].password_hash = hash_password("Api-Test-Password-42")
+    db.commit()
+    tokens = {}
+    for key in ("admin", "coordinator", "member"):
+        tokens[key] = client.post("/api/v1/auth/login", json={
+            "email": data[key].email, "password": "Api-Test-Password-42"
+        }).json()["access_token"]
+    headers = {key: {"Authorization": f"Bearer {value}"} for key, value in tokens.items()}
+    created = client.post("/api/v1/projects", headers=headers["admin"], json={
+        "project_code": "MEMREQ-002",
+        "name": "Membership Decision Project",
+        "template_version_id": str(data["template_version"].id),
+        "start_date": "2027-01-01",
+        "coordinator_user_id": str(data["coordinator"].id),
+    })
+    assert created.status_code == 201, created.text
+    project_id = created.json()["id"]
+    added = client.post(
+        f"/api/v1/projects/{project_id}/members",
+        headers=headers["coordinator"],
+        json={"user_id": str(data["member"].id)},
+    )
+    member_id = uuid.UUID(added.json()["id"])
+    request = client.post(
+        f"/api/v1/projects/{project_id}/members/me/leave-requests",
+        headers=headers["member"],
+        json={"reason": "Please review my leave request"},
+    )
+    assert request.status_code == 201, request.text
+    rejected = client.post(
+        f"/api/v1/projects/{project_id}/membership-requests/{request.json()['id']}/decision",
+        headers=headers["coordinator"],
+        json={"decision": "REJECT", "review_note": "Please complete current work first"},
+    )
+    assert rejected.status_code == 200, rejected.text
+    assert db.get(ProjectMember, member_id).status == "ACTIVE"
+
+    second = client.post(
+        f"/api/v1/projects/{project_id}/members/me/leave-requests",
+        headers=headers["member"],
+        json={"reason": "I am submitting another leave request"},
+    )
+    assert second.status_code == 201, second.text
+    withdrawn = client.post(
+        f"/api/v1/projects/{project_id}/membership-requests/{second.json()['id']}/withdraw",
+        headers=headers["member"],
+    )
+    assert withdrawn.status_code == 200, withdrawn.text
+    assert withdrawn.json()["status"] == "WITHDRAWN"
+    assert db.get(ProjectMember, member_id).status == "ACTIVE"
+
+
