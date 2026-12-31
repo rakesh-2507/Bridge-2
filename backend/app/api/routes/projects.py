@@ -524,13 +524,19 @@ def create_project(
     db.add(project)
     try:
         db.flush()
-        db.add(
-            ProjectCoordinatorAssignment(
-                project_id=project.id,
-                coordinator_user_id=coordinator.id,
-                assigned_by=user.id,
-                is_active=True,
-            )
+        coordinator_assignment = ProjectCoordinatorAssignment(
+            project_id=project.id,
+            coordinator_user_id=coordinator.id,
+            assigned_by=user.id,
+            is_active=True,
+        )
+        db.add(coordinator_assignment)
+        db.flush()
+        _notify_user(
+            db, recipient_user_id=coordinator.id, event_id=coordinator_assignment.id,
+            event_type="PROJECT_COORDINATOR_ASSIGNED", title="Project assigned",
+            message=f"You have been assigned as Coordinator for {project.name}.",
+            project_id=project.id,
         )
         instantiate_project_template(db, project.id)
         db.commit()
@@ -1695,22 +1701,43 @@ def update_folder_progress(
     )
     if schedule is None:
         raise HTTPException(status_code=409, detail="Official folder schedule is missing")
+    official_folders = db.scalars(
+        select(ProjectFolder).where(
+            ProjectFolder.project_id == project.id,
+            ProjectFolder.folder_source == "TEMPLATE",
+            ProjectFolder.deleted_at.is_(None),
+        )
+    ).all()
+    official_schedules = db.scalars(
+        select(FolderSchedule).where(
+            FolderSchedule.project_id == project.id,
+            FolderSchedule.folder_source == "TEMPLATE",
+        )
+    ).all()
+    previous_project_progress = calculate_project_progress(official_folders, official_schedules)
     previous = schedule.progress_percentage
     schedule.progress_percentage = body.percentage
     schedule.progress_note = body.note
     schedule.progress_updated_by = user.id
     schedule.progress_updated_at = datetime.now(UTC)
-    db.add(
-        FolderProgressAudit(
-            project_id=project.id,
-            project_folder_id=folder.id,
-            from_percentage=previous,
-            to_percentage=body.percentage,
-            note=body.note,
-            actor_user_id=user.id,
-            occurred_at=schedule.progress_updated_at,
-        )
+    progress_audit = FolderProgressAudit(
+        project_id=project.id,
+        project_folder_id=folder.id,
+        from_percentage=previous,
+        to_percentage=body.percentage,
+        note=body.note,
+        actor_user_id=user.id,
+        occurred_at=schedule.progress_updated_at,
     )
+    db.add(progress_audit)
+    db.flush()
+    current_project_progress = calculate_project_progress(official_folders, official_schedules)
+    if previous_project_progress < 100 and current_project_progress == 100:
+        _notify_project_coordinator(
+            db, project.id, event_id=progress_audit.id,
+            event_type="PROJECT_COMPLETION_READY", title="Project ready for completion",
+            message=f"All official folders in {project.name} are complete.",
+        )
     try:
         db.commit()
     except SQLAlchemyError:
