@@ -1,6 +1,4 @@
 from app.models.document import Document, DocumentRestoreAudit, DocumentVersion
-from app.models.notifications import Notification
-from app.models.notifications import Notification
 from app.models.identity import (
     AuthSession,
     Permission,
@@ -10,6 +8,7 @@ from app.models.identity import (
     UserLifecycleAudit,
     UserSystemRole,
 )
+from app.models.notifications import Notification
 from app.models.project import (
     FolderAssignment,
     FolderDelayRequest,
