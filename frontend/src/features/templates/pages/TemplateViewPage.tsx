@@ -4,21 +4,32 @@ import PageContext from "../../../shared/components/PageContext";
 import { archiveTemplateVersion, getTemplateVersion, getTemplates, setTemplateActive, type ProjectTemplate, type TemplateFolder, type TemplateVersionDetail } from "../api/templatesApi";
 import "./TemplatesPage.css";
 
-function getFolderDepths(folders: TemplateFolder[]) {
-  const byId = new Map(folders.map(folder => [folder.id, folder]));
-  const depths = new Map<string, number>();
+function buildFolderTree(folders: TemplateFolder[]) {
+  const children = new Map<string | null, TemplateFolder[]>();
   folders.forEach(folder => {
-    let depth = 0;
-    let parentId = folder.parent_folder_id;
-    const seen = new Set<string>([folder.id]);
-    while (parentId && byId.has(parentId) && !seen.has(parentId)) {
-      seen.add(parentId);
-      depth += 1;
-      parentId = byId.get(parentId)?.parent_folder_id ?? null;
-    }
-    depths.set(folder.id, depth);
+    const parentId = folder.parent_folder_id && folders.some(item => item.id === folder.parent_folder_id)
+      ? folder.parent_folder_id : null;
+    children.set(parentId, [...(children.get(parentId) ?? []), folder]);
   });
-  return depths;
+  children.forEach(items => items.sort((a, b) => a.sort_order - b.sort_order || a.name.localeCompare(b.name)));
+  const result: Array<{ folder: TemplateFolder; depth: number; hasChildren: boolean }> = [];
+  const visited = new Set<string>();
+  const walk = (parentId: string | null, depth: number) => {
+    (children.get(parentId) ?? []).forEach(folder => {
+      if (visited.has(folder.id)) return;
+      visited.add(folder.id);
+      result.push({ folder, depth, hasChildren: (children.get(folder.id) ?? []).length > 0 });
+      walk(folder.id, depth + 1);
+    });
+  };
+  walk(null, 0);
+  folders.forEach(folder => {
+    if (!visited.has(folder.id)) {
+      result.push({ folder, depth: 0, hasChildren: (children.get(folder.id) ?? []).length > 0 });
+      walk(folder.id, 1);
+    }
+  });
+  return result;
 }
 
 export default function TemplateViewPage({ token }: { token: string }) {
@@ -30,7 +41,7 @@ export default function TemplateViewPage({ token }: { token: string }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const depths = useMemo(() => getFolderDepths(version?.folders ?? []), [version]);
+  const folders = useMemo(() => buildFolderTree(version?.folders ?? []), [version]);
 
   const reload = useCallback(async () => {
     const items = await getTemplates(token);
