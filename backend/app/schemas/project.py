@@ -46,8 +46,16 @@ class ProjectMemberResponse(BaseModel):
     id: str
     project_id: str
     user_id: str
+    full_name: str
+    email: str
     status: str
     removal_reason: str | None = None
+
+
+class ProjectUserSearchResult(BaseModel):
+    id: str
+    full_name: str
+    email: str
 
 
 class ProjectMemberRemove(BaseModel):
