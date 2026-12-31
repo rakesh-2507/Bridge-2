@@ -56,7 +56,6 @@ export default function ProjectCreatePage({ token, onCreated }: { token: string;
         template_version_id: templateVersionId,
         start_date: startDate,
         coordinator_user_id: coordinatorId,
-        initial_member_user_ids: [],
       });
       await onCreated(project.id);
       navigate(`/projects/${project.id}`);
