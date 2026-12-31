@@ -14,7 +14,8 @@ from app.core.config import settings
 from app.db.base import Base
 from app.db.dependencies import get_db
 from app.main import app
-from app.models.identity import SystemRole, User, UserSystemRole\nfrom app.models.notifications import Notification
+from app.models.identity import SystemRole, User, UserSystemRole
+from app.models.notifications import Notification
 from app.models.project import (
     FolderAssignment,
     FolderProgressAudit,
@@ -876,7 +877,8 @@ def test_project_member_uploads_valid_file_and_rejects_invalid_file_independentl
         f"/api/v1/projects/{project_id}/folders/{folder.id}/documents",
         headers={"Authorization": f"Bearer {member_token}"},
         files=[
-            ("files", ("valid.pdf", b"%PDF-1.7\\ncontent", "application/pdf")),
+            ("files", ("valid.pdf", b"%PDF-1.7\
+content", "application/pdf")),
             ("files", ("blocked.exe", b"MZ executable", "application/octet-stream")),
         ],
     )
@@ -893,14 +895,16 @@ def test_project_member_uploads_valid_file_and_rejects_invalid_file_independentl
     assert version.uploaded_by == data["member"].id
     assert version.is_current is False
     assert version.scan_status == "PENDING_SCAN"
-    assert (settings.private_storage_path / version.storage_key[:2] / version.storage_key).read_bytes() == b"%PDF-1.7\\ncontent"
+    assert (settings.private_storage_path / version.storage_key[:2] / version.storage_key).read_bytes() == b"%PDF-1.7\
+content"
 
 
     # A new version is immutable and does not replace the existing version.
     revised = client.post(
         f"/api/v1/projects/{project_id}/documents/{document.id}/versions",
         headers={"Authorization": f"Bearer {member_token}"},
-        files={"file": ("revision.pdf", b"%PDF-1.7\\nrevision", "application/pdf")},
+        files={"file": ("revision.pdf", b"%PDF-1.7\
+revision", "application/pdf")},
     )
     assert revised.status_code == 200, revised.text
     revised_payload = revised.json()
@@ -1044,7 +1048,8 @@ def test_project_member_uploads_valid_file_and_rejects_invalid_file_independentl
     infected_upload = client.post(
         f"/api/v1/projects/{project_id}/documents/{document.id}/versions",
         headers={"Authorization": f"Bearer {member_token}"},
-        files={"file": ("infected.pdf", b"%PDF-1.7\\ninfected", "application/pdf")},
+        files={"file": ("infected.pdf", b"%PDF-1.7\
+infected", "application/pdf")},
     )
     assert infected_upload.status_code == 200, infected_upload.text
     infected_version_id = uuid.UUID(infected_upload.json()["version_id"])
@@ -1109,7 +1114,8 @@ def test_project_member_uploads_valid_file_and_rejects_invalid_file_independentl
     denied = client.post(
         f"/api/v1/projects/{project_id}/folders/{folder.id}/documents",
         headers={"Authorization": f"Bearer {outsider_token}"},
-        files=[("files", ("outsider.pdf", b"%PDF-1.7\\ncontent", "application/pdf"))],
+        files=[("files", ("outsider.pdf", b"%PDF-1.7\
+content", "application/pdf"))],
     )
     assert denied.status_code == 404
     denied_download = client.get(
@@ -1119,7 +1125,8 @@ def test_project_member_uploads_valid_file_and_rejects_invalid_file_independentl
     denied_version = client.post(
         f"/api/v1/projects/{project_id}/documents/{document.id}/versions",
         headers={"Authorization": f"Bearer {outsider_token}"},
-        files={"file": ("unauthorized.pdf", b"%PDF-1.7\\nnope", "application/pdf")},
+        files={"file": ("unauthorized.pdf", b"%PDF-1.7\
+nope", "application/pdf")},
     )
     assert denied_version.status_code == 404
 
@@ -1129,8 +1136,10 @@ def test_project_member_uploads_valid_file_and_rejects_invalid_file_independentl
         f"/api/v1/projects/{project_id}/folders/{folder.id}/documents",
         headers={"Authorization": f"Bearer {member_token}"},
         files=[
-            ("files", ("one.pdf", b"%PDF-1.7\\none", "application/pdf")),
-            ("files", ("two.pdf", b"%PDF-1.7\\ntwo", "application/pdf")),
+            ("files", ("one.pdf", b"%PDF-1.7\
+one", "application/pdf")),
+            ("files", ("two.pdf", b"%PDF-1.7\
+two", "application/pdf")),
         ],
     )
     assert limited.status_code == 200, limited.text
@@ -1150,7 +1159,8 @@ def test_project_member_uploads_valid_file_and_rejects_invalid_file_independentl
     failed = client.post(
         f"/api/v1/projects/{project_id}/folders/{folder.id}/documents",
         headers={"Authorization": f"Bearer {member_token}"},
-        files=[("files", ("retry.pdf", b"%PDF-1.7\\nretry", "application/pdf"))],
+        files=[("files", ("retry.pdf", b"%PDF-1.7\
+retry", "application/pdf"))],
     )
     assert failed.status_code == 200, failed.text
     assert failed.json()["files"][0]["accepted"] is False
@@ -1169,7 +1179,8 @@ def test_project_member_uploads_valid_file_and_rejects_invalid_file_independentl
     failed_commit = client.post(
         f"/api/v1/projects/{project_id}/folders/{folder.id}/documents",
         headers={"Authorization": f"Bearer {member_token}"},
-        files=[("files", ("db-failure.pdf", b"%PDF-1.7\\ndb-failure", "application/pdf"))],
+        files=[("files", ("db-failure.pdf", b"%PDF-1.7\
+db-failure", "application/pdf"))],
     )
     assert failed_commit.status_code == 200, failed_commit.text
     assert failed_commit.json()["files"][0]["accepted"] is False
@@ -1182,7 +1193,8 @@ def test_project_member_uploads_valid_file_and_rejects_invalid_file_independentl
     failed_version_commit = client.post(
         f"/api/v1/projects/{project_id}/documents/{document.id}/versions",
         headers={"Authorization": f"Bearer {member_token}"},
-        files={"file": ("revision-db-failure.pdf", b"%PDF-1.7\\nrevision-failure", "application/pdf")},
+        files={"file": ("revision-db-failure.pdf", b"%PDF-1.7\
+revision-failure", "application/pdf")},
     )
     assert failed_version_commit.status_code == 200, failed_version_commit.text
     assert failed_version_commit.json()["accepted"] is False
