@@ -1,0 +1,138 @@
+.project-schedule-panel {
+  grid-column: 1 / -1;
+}
+
+.schedule-folder-list,
+.schedule-dependency-list {
+  display: grid;
+  gap: 10px;
+}
+
+.schedule-folder-row {
+  display: grid;
+  grid-template-columns: minmax(150px, 1.4fr) minmax(110px, 0.7fr) minmax(150px, 1fr) minmax(130px, 0.9fr);
+  align-items: end;
+  gap: 14px;
+  padding: 14px;
+  border: 1px solid var(--border-color, #e7e7e7);
+  border-radius: 10px;
+}
+
+.schedule-folder-name,
+.schedule-folder-dates {
+  display: grid;
+  gap: 5px;
+  align-self: center;
+}
+
+.schedule-folder-name small,
+.schedule-folder-dates small,
+.schedule-dependency-row small {
+  color: var(--muted, #777);
+  font-size: 12px;
+}
+
+.schedule-folder-row label,
+.schedule-dependency-form label {
+  display: grid;
+  gap: 6px;
+  color: var(--muted, #666);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.schedule-folder-row input,
+.schedule-dependency-form input,
+.schedule-dependency-form select {
+  width: 100%;
+  min-width: 0;
+  min-height: 38px;
+  padding: 7px 9px;
+  border: 1px solid var(--border-color, #ddd);
+  border-radius: 7px;
+  background: white;
+  color: inherit;
+  font: inherit;
+}
+
+.schedule-dependency-section {
+  display: grid;
+  gap: 14px;
+  margin-top: 24px;
+}
+
+.schedule-dependency-section h3 {
+  margin: 0 0 5px;
+}
+
+.schedule-dependency-section p {
+  margin: 0;
+  color: var(--muted, #777);
+  font-size: 13px;
+}
+
+.schedule-dependency-form {
+  display: grid;
+  grid-template-columns: 1fr 1fr minmax(90px, 0.5fr) auto;
+  align-items: end;
+  gap: 12px;
+}
+
+.schedule-dependency-row,
+.schedule-save-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-color, #e7e7e7);
+  border-radius: 8px;
+}
+
+.schedule-dependency-row span {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+}
+
+.schedule-dependency-row small {
+  width: 100%;
+}
+
+.schedule-save-row {
+  margin-top: 18px;
+  border: 0;
+  padding: 0;
+}
+
+.success-banner {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #eaf7ee;
+  color: #176b35;
+  font-size: 13px;
+}
+
+@media (max-width: 850px) {
+  .schedule-folder-row {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .schedule-dependency-form {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+@media (max-width: 520px) {
+  .schedule-folder-row,
+  .schedule-dependency-form {
+    grid-template-columns: 1fr;
+  }
+
+  .schedule-save-row {
+    align-items: stretch;
+    flex-direction: column;
+  }
+}
