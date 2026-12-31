@@ -222,33 +222,6 @@ def replace_user_system_roles(
                 detail="The last active administrator cannot lose the ADMIN role",
             )
 
-    will_be_project_member = "PROJECT_MEMBER" in body.system_roles
-    active_membership = db.scalar(
-        select(ProjectMember.id)
-        .where(ProjectMember.user_id == user.id, ProjectMember.status == "ACTIVE")
-        .limit(1)
-    )
-    if active_membership is not None and not will_be_project_member:
-        raise HTTPException(
-            status_code=409,
-            detail="PROJECT_MEMBER role cannot be removed while the user has active project memberships",
-        )
-
-    will_be_coordinator = "COORDINATOR" in body.system_roles
-    active_coordinator_assignment = db.scalar(
-        select(ProjectCoordinatorAssignment.id)
-        .where(
-            ProjectCoordinatorAssignment.coordinator_user_id == user.id,
-            ProjectCoordinatorAssignment.is_active.is_(True),
-        )
-        .limit(1)
-    )
-    if active_coordinator_assignment is not None and not will_be_coordinator:
-        raise HTTPException(
-            status_code=409,
-            detail="COORDINATOR role cannot be removed while the user has active Coordinator assignments",
-        )
-
     db.execute(delete(UserSystemRole).where(UserSystemRole.user_id == user.id))
     db.add_all(
         UserSystemRole(user_id=user.id, role_id=role.id, assigned_by=actor.id)
@@ -343,11 +316,6 @@ def deactivate_user(
         )
         if replacement is None or not replacement.is_active or replacement.id == user.id:
             raise HTTPException(status_code=422, detail="Replacement Coordinator must be another active user")
-        has_role = db.scalar(select(UserSystemRole.user_id).join(
-            SystemRole, SystemRole.id == UserSystemRole.role_id
-        ).where(UserSystemRole.user_id == replacement.id, SystemRole.code == "COORDINATOR"))
-        if has_role is None:
-            raise HTTPException(status_code=422, detail="Replacement user must have the COORDINATOR system role")
         existing_coordinator = db.scalar(select(ProjectCoordinatorAssignment.id).where(
             ProjectCoordinatorAssignment.project_id == assignment.project_id,
             ProjectCoordinatorAssignment.coordinator_user_id == replacement.id,
@@ -392,15 +360,12 @@ def deactivate_user(
             select(FolderAssignment)
             .join(ProjectMember, ProjectMember.id == FolderAssignment.project_member_id)
             .join(User, User.id == ProjectMember.user_id)
-            .join(UserSystemRole, UserSystemRole.user_id == User.id)
-            .join(SystemRole, SystemRole.id == UserSystemRole.role_id)
             .where(
                 FolderAssignment.project_folder_id.in_(impacted_folder_ids),
                 FolderAssignment.status == "ACTIVE",
                 FolderAssignment.project_member_id.not_in(member_ids),
                 ProjectMember.status == "ACTIVE",
                 User.is_active.is_(True),
-                SystemRole.code == "PROJECT_MEMBER",
             )
             .with_for_update()
         ).all() if impacted_folder_ids else []
