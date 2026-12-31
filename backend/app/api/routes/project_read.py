@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from app.api.routes.auth import get_current_user
 from app.db.dependencies import get_db
 from app.models.document import Document, DocumentVersion
-from app.models.identity import User
+from app.models.identity import SystemRole, User, UserSystemRole
 from app.models.project import (
     FolderAssignment,
     FolderSchedule,
@@ -46,6 +46,15 @@ def _folder_has_deleted_ancestor(
     ) is not None
 
 
+def _has_role(db: Session, user_id: uuid.UUID, code: str) -> bool:
+    return db.scalar(
+        select(UserSystemRole.user_id)
+        .join(SystemRole, SystemRole.id == UserSystemRole.role_id)
+        .where(UserSystemRole.user_id == user_id, SystemRole.code == code)
+        .limit(1)
+    ) is not None
+
+
 def _project_read_scope(
     db: Session, project_id: uuid.UUID, user: User
 ) -> tuple[Project, uuid.UUID | None]:
@@ -54,26 +63,25 @@ def _project_read_scope(
         raise HTTPException(status_code=404, detail="Project not found")
     if _has_role(db, user.id, "ADMIN"):
         return project, None
-        assigned = db.scalar(
-            select(ProjectCoordinatorAssignment.id).where(
-                ProjectCoordinatorAssignment.project_id == project_id,
-                ProjectCoordinatorAssignment.coordinator_user_id == user.id,
-                ProjectCoordinatorAssignment.is_active.is_(True),
-            )
+    assigned = db.scalar(
+        select(ProjectCoordinatorAssignment.id).where(
+            ProjectCoordinatorAssignment.project_id == project_id,
+            ProjectCoordinatorAssignment.coordinator_user_id == user.id,
+            ProjectCoordinatorAssignment.is_active.is_(True),
         )
-        if assigned is not None:
-            return project, None
+    )
+    if assigned is not None:
+        return project, None
     member = db.scalar(
-            select(ProjectMember).where(
-                ProjectMember.project_id == project_id,
-                ProjectMember.user_id == user.id,
-                ProjectMember.status == "ACTIVE",
-            )
+        select(ProjectMember).where(
+            ProjectMember.project_id == project_id,
+            ProjectMember.user_id == user.id,
+            ProjectMember.status == "ACTIVE",
         )
+    )
     if member is not None:
         return project, member.id
     raise HTTPException(status_code=404, detail="Project not found")
-
 
 def _member_can_access_folder(
     db: Session, project_id: uuid.UUID, folder_id: uuid.UUID, member_id: uuid.UUID
