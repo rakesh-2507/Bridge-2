@@ -18,7 +18,7 @@ import {
 } from "../api/templatesApi";
 import "./TemplatesPage.css";
 
-export default function TemplatesPage({ token }: { token: string }) {
+export default function TemplatesPage({ token, creationOnly = false }: { token: string; creationOnly?: boolean }) {
   const navigate = useNavigate();
   const [templates, setTemplates] = useState<ProjectTemplate[]>([]);
   const [selectedTemplateId, setSelectedTemplateId] = useState("");
@@ -28,7 +28,7 @@ export default function TemplatesPage({ token }: { token: string }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [showCreate, setShowCreate] = useState(false);
+  const [showCreate, setShowCreate] = useState(creationOnly);
   const [wizardStep, setWizardStep] = useState<1 | 2 | 3>(1);
   const [createdTemplateReady, setCreatedTemplateReady] = useState(false);
   const [templateName, setTemplateName] = useState("");
@@ -223,10 +223,7 @@ export default function TemplatesPage({ token }: { token: string }) {
       await loadTemplates(selectedTemplate.id);
       const detail = await getTemplateVersion(token, selectedTemplate.id, version.id);
       setVersion(detail);
-      setShowCreate(false);
-      setWizardStep(1);
-      setCreatedTemplateReady(true);
-      setNotice("Template created successfully.");
+      navigate("/templates/" + selectedTemplate.id, { replace: true });
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not finish template creation");
     } finally {
@@ -253,11 +250,11 @@ export default function TemplatesPage({ token }: { token: string }) {
   }, [version]);
 
   return (
-    <section className="page templates-page">
+    <section className={"page templates-page" + (creationOnly ? " creation-only" : "")}>
       <PageContext title="Templates" />
       <div className="page-heading">
-        <div><div className="eyebrow">PROJECT BLUEPRINTS</div><h1>Templates</h1><p className="muted">Define reusable folder structures and work roles before creating projects.</p></div>
-        <button className="primary-button templates-create-trigger" type="button" onClick={() => { setCreatedTemplateReady(false); setShowCreate(value => !value); }}>{showCreate ? "Close form" : "＋ New template"}</button>
+        <div><div className="eyebrow">PROJECT BLUEPRINTS</div><h1>{creationOnly ? "Create template" : "Templates"}</h1><p className="muted">{creationOnly ? "Build a reusable folder structure and define the work roles required in each folder." : "Define reusable folder structures and work roles before creating projects."}</p></div>
+        {!creationOnly && <button className="primary-button templates-create-trigger" type="button" onClick={() => navigate("/templates/create")}>＋ New template</button>}
       </div>
       {error && <div className="error-banner">{error} <button className="text-button" type="button" onClick={() => void refreshVersion()}>Retry</button></div>}
       {notice && <div className="templates-notice">{notice}{createdTemplateReady && <button type="button" className="primary-button" onClick={() => navigate("/projects/create")}>Continue to project setup</button>}</div>}
@@ -301,7 +298,7 @@ export default function TemplatesPage({ token }: { token: string }) {
             {selectedTemplate && <>
               <section className="dashboard-panel templates-editor-header">
                 <div className="templates-editor-title"><div><div className="eyebrow">TEMPLATE</div><h2>{selectedTemplate.name}</h2><p>{selectedTemplate.description || "No description provided."}</p></div><span className={selectedTemplate.is_active ? "template-state active" : "template-state inactive"}>{selectedTemplate.is_active ? "Active" : "Inactive"}</span></div>
-                <div className="templates-version-controls"><label>Version<select value={selectedVersionId} onChange={event => setSelectedVersionId(event.target.value)}>{selectedTemplate.versions.map(item => <option key={item.id} value={item.id}>v{item.version_number} · {item.status}</option>)}</select></label><button type="button" className="templates-secondary-button" disabled={busy} onClick={() => void handleCreateVersion()}>＋ New version</button><button type="button" className="templates-secondary-button" disabled={busy} onClick={() => void runAction(() => setTemplateActive(token, selectedTemplate.id, !selectedTemplate.is_active), selectedTemplate.is_active ? "Template deactivated." : "Template activated.")}>{selectedTemplate.is_active ? "Deactivate" : "Activate"}</button></div>
+                <div className="templates-version-controls"><button type="button" className="templates-secondary-button" disabled={busy} onClick={() => void runAction(() => setTemplateActive(token, selectedTemplate.id, !selectedTemplate.is_active), selectedTemplate.is_active ? "Template deactivated." : "Template activated.")}>{selectedTemplate.is_active ? "Deactivate" : "Activate"}</button></div>
               </section>
 
               {version && <div className="templates-version-body">
