@@ -61,6 +61,7 @@ from app.schemas.project import (
     ProjectMemberCreate,
     ProjectMemberLeaveResponse,
     ProjectMemberRemove,
+    ProjectReopen,
     ProjectMemberResponse,
     ProjectResponse,
     ProjectRoleAssignmentCreate,
@@ -1630,6 +1631,147 @@ def cancel_project(
     except SQLAlchemyError:
         db.rollback()
         raise HTTPException(status_code=409, detail="Project could not be cancelled") from None
+    db.refresh(project)
+    return _project_response(db, project)
+
+
+@router.post("/{project_id}/reopen", response_model=ProjectResponse)
+def reopen_project(
+    project_id: uuid.UUID,
+    body: ProjectReopen,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> ProjectResponse:
+    """Reopen a terminal project and selected official folders with explicit progress choices."""
+    project = _lifecycle_project(db, project_id, user)
+    if project.status not in {"COMPLETED", "CANCELLED"}:
+        raise HTTPException(status_code=409, detail="Only completed or cancelled projects can be reopened")
+
+    selected_ids = {item.project_folder_id for item in body.folders}
+    folders = db.scalars(
+        select(ProjectFolder)
+        .where(
+            ProjectFolder.project_id == project.id,
+            ProjectFolder.id.in_(selected_ids),
+            ProjectFolder.folder_source == "TEMPLATE",
+            ProjectFolder.deleted_at.is_(None),
+        )
+        .with_for_update()
+    ).all()
+    if len(folders) != len(selected_ids):
+        raise HTTPException(status_code=404, detail="One or more selected official folders were not found")
+
+    folder_by_id = {item.id: item for item in folders}
+    for folder in folders:
+        has_children = db.scalar(
+            select(ProjectFolder.id).where(
+                ProjectFolder.project_id == project.id,
+                ProjectFolder.parent_folder_id == folder.id,
+                ProjectFolder.folder_source == "TEMPLATE",
+                ProjectFolder.deleted_at.is_(None),
+            ).limit(1)
+        )
+        if has_children is not None:
+            raise HTTPException(status_code=409, detail="Only official leaf folders can be selected for reopening")
+
+    schedules = db.scalars(
+        select(FolderSchedule)
+        .where(FolderSchedule.project_id == project.id)
+        .order_by(FolderSchedule.project_folder_id)
+        .with_for_update()
+    ).all()
+    schedule_by_folder = {item.project_folder_id: item for item in schedules}
+    if any(folder_id not in schedule_by_folder for folder_id in selected_ids):
+        raise HTTPException(status_code=409, detail="A selected folder is missing its official schedule")
+
+    selection_by_id = {item.project_folder_id: item for item in body.folders}
+    proposed_dates = {
+        folder_id: (item.planned_start_date, item.planned_end_date)
+        for folder_id, item in selection_by_id.items()
+    }
+    for schedule in schedules:
+        start_date, end_date = proposed_dates.get(
+            schedule.project_folder_id,
+            (schedule.planned_start_date, schedule.planned_end_date),
+        )
+        if end_date < start_date:
+            raise HTTPException(status_code=422, detail="Folder end date cannot be before its start date")
+
+    # Validate every Finish-to-Start edge against the combined proposed schedule.
+    dependencies = db.scalars(
+        select(ScheduleDependency).where(ScheduleDependency.project_id == project.id)
+    ).all()
+    for dependency in dependencies:
+        predecessor_end = proposed_dates.get(
+            dependency.predecessor_folder_id,
+            (schedule_by_folder[dependency.predecessor_folder_id].planned_start_date,
+             schedule_by_folder[dependency.predecessor_folder_id].planned_end_date),
+        )[1]
+        successor_start = proposed_dates.get(
+            dependency.successor_folder_id,
+            (schedule_by_folder[dependency.successor_folder_id].planned_start_date,
+             schedule_by_folder[dependency.successor_folder_id].planned_end_date),
+        )[0]
+        required_start = predecessor_end + timedelta(days=dependency.lag_days + 1)
+        if successor_start < required_start:
+            raise HTTPException(
+                status_code=409,
+                detail="Revised folder dates violate a Finish-to-Start dependency",
+            )
+
+    now = datetime.now(UTC)
+    today = now.date()
+    for folder_id, selection in selection_by_id.items():
+        schedule = schedule_by_folder[folder_id]
+        previous_progress = schedule.progress_percentage
+        schedule.planned_start_date = selection.planned_start_date
+        schedule.planned_end_date = selection.planned_end_date
+        schedule.duration_days = (selection.planned_end_date - selection.planned_start_date).days + 1
+        schedule.baseline_duration_days = schedule.duration_days
+        schedule.schedule_state = (
+            "DELAYED" if selection.planned_end_date < today
+            else "PLANNED" if selection.planned_start_date > today
+            else "AVAILABLE"
+        )
+        if selection.progress_action == "RESET":
+            schedule.progress_percentage = 0
+            schedule.progress_note = None
+            schedule.progress_updated_by = None
+            schedule.progress_updated_at = now
+            db.add(FolderProgressAudit(
+                project_id=project.id,
+                project_folder_id=folder_id,
+                from_percentage=previous_progress,
+                to_percentage=0,
+                note=f"Progress reset to 0% during project reopening. Reason: {body.reason}",
+                actor_user_id=user.id,
+                occurred_at=now,
+            ))
+
+    project.calculated_end_date = max(item.planned_end_date for item in schedules)
+    previous_status = project.status
+    project.status = "ACTIVE"
+    audit = _record_project_lifecycle(
+        db,
+        project,
+        previous_status,
+        user.id,
+        reason=body.reason,
+    )
+    selected_names = ", ".join(folder_by_id[folder_id].name for folder_id in selected_ids)
+    _notify_project_members(
+        db,
+        project.id,
+        event_id=audit.id,
+        event_type="PROJECT_REOPENED",
+        title="Project reopened",
+        message=f'{project.name} has been reopened. Selected folders: {selected_names}.',
+    )
+    try:
+        db.commit()
+    except SQLAlchemyError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Project could not be reopened") from None
     db.refresh(project)
     return _project_response(db, project)
 
