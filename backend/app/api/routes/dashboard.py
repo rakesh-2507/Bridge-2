@@ -1,7 +1,7 @@
 """Aggregated, user-scoped dashboard summary."""
 
-from datetime import UTC, date, datetime, timedelta
 import uuid
+from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter, Depends
 from sqlalchemy import select
