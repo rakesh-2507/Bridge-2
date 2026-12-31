@@ -85,7 +85,7 @@ function ProjectsPage({ projects, loading, error, onRetry }: { projects: Project
 }
 
 
-function ProjectDetailPage({ token, projects }: { token: string; projects: Project[] }) {
+function ProjectDetailPage({ token, projects, projectsLoading }: { token: string; projects: Project[]; projectsLoading: boolean }) {
   const { projectId = "" } = useParams();
   const project = projects.find(item => item.id === projectId);
   const [folders, setFolders] = useState<ProjectFolder[]>([]);
@@ -128,7 +128,7 @@ function ProjectDetailPage({ token, projects }: { token: string; projects: Proje
   const totalDocuments = documents.length;
   const activeAssignments = folders.reduce((total, folder) => total + folder.assignments.length, 0);
 
-  if (!project) return <section className="page"><PageContext title="Project workspace" /><div className="error-banner">This project is not available in your current project list. <Link to="/projects">Return to Projects</Link></div></section>;
+  if (!project && projectsLoading) return <section className="page"><PageContext title="Project workspace" /><div className="loading-state">Loading project details…</div></section>;\n  if (!project) return <section className="page"><PageContext title="Project workspace" /><div className="error-banner">This project is not available in your current project list. <Link to="/projects">Return to Projects</Link></div></section>;
 
   return <section className="page">
     <PageContext title="Projects" />
@@ -348,7 +348,7 @@ export default function App() {
         <main className="main-area">
         <Routes>
           <Route path="/" element={<OverviewPage user={user} summary={dashboard} loading={dashboardLoading} error={dashboardError} onRetry={() => void loadDashboard(token)} />} />
-          <Route path="/projects" element={<ProjectsPage projects={projects} loading={loading} error={projectsError} onRetry={() => void loadWorkspace(token)} />} />\n          <Route path="/projects/:projectId" element={<ProjectDetailPage token={token} projects={projects} />} />
+          <Route path="/projects" element={<ProjectsPage projects={projects} loading={loading} error={projectsError} onRetry={() => void loadWorkspace(token)} />} />\n          <Route path="/projects/:projectId" element={<ProjectDetailPage token={token} projects={projects} projectsLoading={loading} />} />
           <Route path="/templates" element={<PlaceholderPage title="Templates" />} />
           <Route path="/team" element={<PlaceholderPage title="Team" />} />
           <Route path="/reports" element={<PlaceholderPage title="Reports" />} />
