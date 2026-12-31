@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import PageContext from "../../../shared/components/PageContext";
-import { archiveTemplateVersion, getTemplateVersion, getTemplates, setTemplateActive, type ProjectTemplate, type TemplateFolder, type TemplateVersionDetail } from "../api/templatesApi";
+import { archiveTemplateVersion, deleteTemplate, getTemplateVersion, getTemplates, setTemplateActive, type ProjectTemplate, type TemplateFolder, type TemplateVersionDetail } from "../api/templatesApi";
 import "./TemplatesPage.css";
 
 function buildFolderTree(folders: TemplateFolder[]) {
@@ -63,6 +63,25 @@ export default function TemplateViewPage({ token }: { token: string }) {
     return () => { active = false; };
   }, [reload]);
 
+  async function handleDeleteTemplate() {
+    if (!template) return;
+    const confirmed = window.confirm(
+      `Permanently delete "${template.name}" and all of its template versions, folders, subfolders, work roles, schedules and mappings? This cannot be undone. Templates already used by projects cannot be deleted.`,
+    );
+    if (!confirmed) return;
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      await deleteTemplate(token, template.id);
+      navigate("/templates", { replace: true });
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "The template could not be deleted");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function runAction(action: () => Promise<unknown>, message: string) {
     setBusy(true);
     setError("");
@@ -95,6 +114,7 @@ export default function TemplateViewPage({ token }: { token: string }) {
         <div className="template-view-actions">
           <span className="template-version-summary">{version?.status === "DRAFT" ? "Draft setup" : version?.status === "ARCHIVED" ? "Archived version" : "Published template"}</span>
           <button type="button" className="templates-secondary-button" disabled={busy || (!template.is_active && !template.versions.some(item => item.status === "PUBLISHED"))} title={!template.is_active && !template.versions.some(item => item.status === "PUBLISHED") ? "Finish creating the template before activating it." : undefined} onClick={() => void runAction(() => setTemplateActive(token, template.id, !template.is_active), template.is_active ? "Template deactivated." : "Template activated.")}>{template.is_active ? "Deactivate" : "Activate"}</button>
+          <button type="button" className="templates-secondary-button template-delete-button" disabled={busy || template.is_active} title={template.is_active ? "Deactivate the template before deleting it." : "Permanently delete this unused template"} onClick={() => void handleDeleteTemplate()}>Delete</button>
           {version?.status === "PUBLISHED" && <button type="button" className="templates-secondary-button template-archive-button" disabled={busy || template.is_active} title={template.is_active ? "Deactivate the template before archiving it." : "Archive the currently published version"} onClick={() => void runAction(() => archiveTemplateVersion(token, template.id, version.id), "Published template version archived.")}>Archive</button>}
         </div>
       </section>
