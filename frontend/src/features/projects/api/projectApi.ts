@@ -36,6 +36,49 @@ export function getProjectFolders(token: string, projectId: string): Promise<Pro
   return projectRequest(token, projectId, "/folders");
 }
 
+export type ProjectScheduleFolder = {
+  project_folder_id: string;
+  name: string;
+  parent_folder_id: string | null;
+  duration_days: number;
+  planned_start_date: string;
+  planned_end_date: string | null;
+  is_scheduled: boolean;
+};
+
+export type ProjectScheduleDependency = {
+  predecessor_folder_id: string;
+  successor_folder_id: string;
+  dependency_type: "FS";
+  lag_days: number;
+};
+
+export type ProjectScheduleData = {
+  project_start_date: string;
+  calculated_end_date: string | null;
+  folders: ProjectScheduleFolder[];
+  dependencies: ProjectScheduleDependency[];
+};
+
+export function getProjectSchedule(token: string, projectId: string): Promise<ProjectScheduleData> {
+  return projectRequest(token, projectId, "/schedule");
+}
+
+export function saveProjectSchedule(
+  token: string,
+  projectId: string,
+  payload: {
+    folders: Array<{ project_folder_id: string; duration_days: number; planned_start_date: string }>;
+    dependencies: ProjectScheduleDependency[];
+  },
+): Promise<ProjectScheduleData> {
+  return projectRequest(token, projectId, "/schedule", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+}
+
 export function getProjectDocuments(token: string, projectId: string): Promise<ProjectDocument[]> {
   return projectRequest(token, projectId, "/documents");
 }
