@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.api.routes.auth import get_current_user
 from app.db.dependencies import get_db
-from app.models.identity import SystemRole, User, UserSystemRole
+from app.models.identity import User
 from app.models.project import (
     FolderAssignment,
     Project,
@@ -26,17 +26,8 @@ def _uuid(value: str | uuid.UUID) -> uuid.UUID:
         raise HTTPException(status_code=404, detail="Resource not found") from None
 
 
-def _has_system_role(db: Session, user_id: uuid.UUID, role_code: str) -> bool:
-    return db.scalar(
-        select(UserSystemRole.user_id)
-        .join(SystemRole, SystemRole.id == UserSystemRole.role_id)
-        .where(UserSystemRole.user_id == user_id, SystemRole.code == role_code)
-        .limit(1)
-    ) is not None
-
-
 def require_project_coordinator(project_id: str) -> Callable:
-    """Require COORDINATOR system role and active Coordinator assignment."""
+    """Require an active Coordinator assignment for this project."""
     target_id = _uuid(project_id)
 
     def dependency(user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> User:
@@ -49,7 +40,7 @@ def require_project_coordinator(project_id: str) -> Callable:
                 ProjectCoordinatorAssignment.is_active.is_(True),
             )
         )
-        if assignment is None or not _has_system_role(db, user.id, "COORDINATOR"):
+        if assignment is None:
             raise HTTPException(status_code=404, detail="Project not found")
         return user
 
@@ -57,7 +48,7 @@ def require_project_coordinator(project_id: str) -> Callable:
 
 
 def require_project_member(project_id: str) -> Callable:
-    """Require PROJECT_MEMBER system role and active project membership."""
+    """Require active membership in this project."""
     target_id = _uuid(project_id)
 
     def dependency(user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> User:
@@ -68,7 +59,7 @@ def require_project_member(project_id: str) -> Callable:
                 ProjectMember.status == "ACTIVE",
             )
         )
-        if membership is None or not _has_system_role(db, user.id, "PROJECT_MEMBER"):
+        if membership is None:
             raise HTTPException(status_code=404, detail="Project not found")
         return user
 
@@ -113,7 +104,7 @@ def require_folder_access(folder_id: str) -> Callable:
                 ProjectMember.status == "ACTIVE",
             )
         )
-        if membership is None or not _has_system_role(db, user.id, "PROJECT_MEMBER"):
+        if membership is None:
             raise HTTPException(status_code=404, detail="Folder not found")
 
         ancestors = select(ProjectFolder.id, ProjectFolder.parent_folder_id).where(
@@ -143,7 +134,7 @@ def require_folder_access(folder_id: str) -> Callable:
 
 
 def require_exact_key_person(folder_id: str) -> Callable:
-    """Require PROJECT_MEMBER role and direct Key Person status on exact official folder."""
+    """Require direct Key Person status on the exact official folder."""
     target_id = _uuid(folder_id)
 
     def dependency(user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> ProjectFolder:
