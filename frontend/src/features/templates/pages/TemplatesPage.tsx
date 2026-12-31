@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import PageContext from "../../../shared/components/PageContext";
 import {
-  addTemplateDependency,
   addTemplateRoleRequirement,
   archiveTemplateVersion,
   createTemplate,
@@ -11,7 +10,6 @@ import {
   getTemplateVersion,
   getTemplates,
   publishTemplateVersion,
-  saveTemplateFolderSchedule,
   setTemplateActive,
   type ProjectTemplate,
   type TemplateFolder,
@@ -37,12 +35,8 @@ export default function TemplatesPage({ token }: { token: string }) {
   const [folderParentId, setFolderParentId] = useState("");
   const [workRoleName, setWorkRoleName] = useState("");
   const [workRoleDescription, setWorkRoleDescription] = useState("");
-  const [durations, setDurations] = useState<Record<string, string>>({});
   const [requirementRoles, setRequirementRoles] = useState<Record<string, string>>({});
   const [requirementRequired, setRequirementRequired] = useState<Record<string, boolean>>({});
-  const [predecessorId, setPredecessorId] = useState("");
-  const [successorId, setSuccessorId] = useState("");
-  const [lagDays, setLagDays] = useState("0");
 
   const selectedTemplate = templates.find(item => item.id === selectedTemplateId) ?? null;
 
@@ -89,7 +83,7 @@ export default function TemplatesPage({ token }: { token: string }) {
     }
     setLoading(true);
     getTemplateVersion(token, selectedTemplateId, selectedVersionId)
-      .then(detail => { if (active) { setVersion(detail); setDurations(Object.fromEntries(detail.folders.map(folder => [folder.id, String(folder.schedule?.duration_days ?? "")]))); } })
+      .then(detail => { if (active) setVersion(detail); })
       .catch(cause => { if (active) setError(cause instanceof Error ? cause.message : "Could not load template version"); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
@@ -100,7 +94,6 @@ export default function TemplatesPage({ token }: { token: string }) {
     if (selectedTemplateId && selectedVersionId) {
       const detail = await getTemplateVersion(token, selectedTemplateId, selectedVersionId);
       setVersion(detail);
-      setDurations(Object.fromEntries(detail.folders.map(folder => [folder.id, String(folder.schedule?.duration_days ?? "")])));
     }
   }
 
@@ -192,19 +185,6 @@ export default function TemplatesPage({ token }: { token: string }) {
     }, "Work role added to the draft template.");
   }
 
-  async function handleSaveDuration(folder: TemplateFolder) {
-    if (!selectedTemplate || !version) return;
-    const duration = Number(durations[folder.id]);
-    if (!Number.isInteger(duration) || duration <= 0) {
-      setError("Schedule duration must be a positive whole number of days.");
-      return;
-    }
-    await runAction(
-      () => saveTemplateFolderSchedule(token, selectedTemplate.id, version.id, folder.id, duration),
-      `Schedule saved for ${folder.name}.`,
-    );
-  }
-
   async function handleAddRequirement(folder: TemplateFolder) {
     if (!selectedTemplate || !version) return;
     const roleId = requirementRoles[folder.id];
@@ -218,21 +198,36 @@ export default function TemplatesPage({ token }: { token: string }) {
     );
   }
 
-  async function handleAddDependency(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  async function handleFinishTemplate() {
     if (!selectedTemplate || !version) return;
-    await runAction(
-      () => addTemplateDependency(token, selectedTemplate.id, version.id, {
-        predecessor_folder_id: predecessorId,
-        successor_folder_id: successorId,
-        dependency_type: "FS",
-        lag_days: Number(lagDays),
-      }),
-      "Finish-to-Start dependency added.",
-    );
-    setPredecessorId("");
-    setSuccessorId("");
-    setLagDays("0");
+    if (!version.folders.length) {
+      setError("Add at least one folder before finishing the template.");
+      return;
+    }
+    if (!version.work_roles.length) {
+      setError("Add at least one work role before finishing the template.");
+      return;
+    }
+    if (!version.folders.some(folder => folder.required_roles.length > 0)) {
+      setError("Map at least one work role to a folder before finishing the template.");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      await publishTemplateVersion(token, selectedTemplate.id, version.id);
+      await loadTemplates(selectedTemplate.id);
+      const detail = await getTemplateVersion(token, selectedTemplate.id, version.id);
+      setVersion(detail);
+      setShowCreate(false);
+      setWizardStep(1);
+      setNotice("Template created successfully and is ready for project setup.");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not finish template creation");
+    } finally {
+      setBusy(false);
+    }
   }
 
   const folderDepths = useMemo(() => {
@@ -257,7 +252,7 @@ export default function TemplatesPage({ token }: { token: string }) {
     <section className="page templates-page">
       <PageContext title="Templates" />
       <div className="page-heading">
-        <div><div className="eyebrow">PROJECT BLUEPRINTS</div><h1>Templates</h1><p className="muted">Define reusable folder structures, work roles, schedules and dependencies before creating projects.</p></div>
+        <div><div className="eyebrow">PROJECT BLUEPRINTS</div><h1>Templates</h1><p className="muted">Define reusable folder structures and work roles before creating projects.</p></div>
         <button className="primary-button templates-create-trigger" type="button" onClick={() => setShowCreate(value => !value)}>{showCreate ? "Close form" : "＋ New template"}</button>
       </div>
       {error && <div className="error-banner">{error} <button className="text-button" type="button" onClick={() => void refreshVersion()}>Retry</button></div>}
@@ -287,7 +282,7 @@ export default function TemplatesPage({ token }: { token: string }) {
             <div className="templates-wizard-role-list">{version.work_roles.map(role => <span key={role.id}>{role.name}</span>)}</div>
             {version.work_roles.length > 0 && version.folders.map(folder => <div className="templates-wizard-map-row" key={folder.id}><strong>{folder.name}</strong><select value={requirementRoles[folder.id] ?? ""} onChange={event => setRequirementRoles(current => ({ ...current, [folder.id]: event.target.value }))}><option value="">Select work role</option>{version.work_roles.map(role => <option key={role.id} value={role.id}>{role.name}</option>)}</select><label><input type="checkbox" checked={requirementRequired[folder.id] ?? true} onChange={event => setRequirementRequired(current => ({ ...current, [folder.id]: event.target.checked }))} /> Required</label><button type="button" className="templates-small-button" disabled={busy || !requirementRoles[folder.id]} onClick={() => void handleAddRequirement(folder)}>Map role</button><small>{folder.required_roles.map(item => version.work_roles.find(role => role.id === item.work_role_id)?.name).filter(Boolean).join(", ") || "No roles mapped yet"}</small></div>)}
           </>}
-          <div className="templates-wizard-actions"><button type="button" className="templates-secondary-button" onClick={() => setWizardStep(2)}>Back</button><button type="button" className="primary-button" disabled={!version?.work_roles.length} onClick={() => { setShowCreate(false); setWizardStep(1); setNotice("Template structure and work-role setup saved as a draft. Review and publish the version when ready."); }}>Finish template setup</button></div>
+          <div className="templates-wizard-actions"><button type="button" className="templates-secondary-button" onClick={() => setWizardStep(2)}>Back</button><button type="button" className="primary-button" disabled={!version?.work_roles.length} onClick={() => void handleFinishTemplate()} disabled={busy}>Finish and create template</button></div>
         </div>}
       </section>}
 
@@ -319,10 +314,9 @@ export default function TemplatesPage({ token }: { token: string }) {
                     {version.folders.length ? <div className="template-folder-list">{version.folders.map(folder => <article className="template-folder-item" key={folder.id}>
                       <div className="template-folder-title" style={{ paddingLeft: `${(folderDepths.get(folder.id) ?? 0) * 17}px` }}><span className="folder-symbol">{folder.parent_folder_id ? "↳" : "▰"}</span><div><strong>{folder.name}</strong><small>{folder.description || "No description"}</small></div></div>
                       <div className="template-folder-config">
-                        <label>Duration (days)<input type="number" min="1" max="36500" value={durations[folder.id] ?? ""} onChange={event => setDurations(current => ({ ...current, [folder.id]: event.target.value }))} /></label><button type="button" className="templates-small-button" disabled={busy} onClick={() => void handleSaveDuration(folder)}>Save</button>
                         <label>Work role<select value={requirementRoles[folder.id] ?? ""} onChange={event => setRequirementRoles(current => ({ ...current, [folder.id]: event.target.value }))}><option value="">Select role</option>{version.work_roles.map(role => <option key={role.id} value={role.id}>{role.name}</option>)}</select></label><label className="template-required-toggle"><input type="checkbox" checked={requirementRequired[folder.id] ?? true} onChange={event => setRequirementRequired(current => ({ ...current, [folder.id]: event.target.checked }))} /> Required</label><button type="button" className="templates-small-button" disabled={busy || !version.work_roles.length} onClick={() => void handleAddRequirement(folder)}>Map role</button>
                       </div>
-                      <div className="template-folder-tags">{folder.schedule ? <span>{folder.schedule.duration_days} days</span> : <span className="missing">Schedule missing</span>}{folder.required_roles.map(item => <span key={item.work_role_id}>{version.work_roles.find(role => role.id === item.work_role_id)?.name ?? "Work role"} · {item.is_required ? "Required" : "Optional"}</span>)}</div>
+                      <div className="template-folder-tags">{folder.required_roles.map(item => <span key={item.work_role_id}>{version.work_roles.find(role => role.id === item.work_role_id)?.name ?? "Work role"} · {item.is_required ? "Required" : "Optional"}</span>)}</div>
                     </article>)}</div> : <div className="panel-empty">Add at least one folder to this template version.</div>}
                   </section>
 
@@ -333,19 +327,9 @@ export default function TemplatesPage({ token }: { token: string }) {
                       {version.work_roles.length ? <div className="template-role-list">{version.work_roles.map(role => <div key={role.id}><strong>{role.name}</strong><small>{role.description || "No description"}</small></div>)}</div> : <div className="panel-empty">No work roles defined yet.</div>}
                     </section>
 
-                    <section className="dashboard-panel templates-builder-panel">
-                      <div className="dashboard-panel-heading"><div><h3>Folder dependencies</h3><p>Finish-to-Start only in the first release</p></div></div>
-                      <form className="templates-dependency-form" onSubmit={handleAddDependency}>
-                        <label>Predecessor<select required value={predecessorId} onChange={event => setPredecessorId(event.target.value)}><option value="">Select folder</option>{version.folders.map(folder => <option key={folder.id} value={folder.id}>{folder.name}</option>)}</select></label>
-                        <label>Successor<select required value={successorId} onChange={event => setSuccessorId(event.target.value)}><option value="">Select folder</option>{version.folders.map(folder => <option key={folder.id} value={folder.id}>{folder.name}</option>)}</select></label>
-                        <label>Lag (days)<input type="number" min="0" max="36500" value={lagDays} onChange={event => setLagDays(event.target.value)} /></label>
-                        <button type="submit" disabled={busy || !version.folders.length || predecessorId === successorId}>Add dependency</button>
-                      </form>
-                      {version.dependencies.length ? <div className="template-dependency-list">{version.dependencies.map((dependency, index) => <div key={`${dependency.predecessor_folder_id}-${dependency.successor_folder_id}-${index}`}><strong>{version.folders.find(folder => folder.id === dependency.predecessor_folder_id)?.name ?? "Folder"}</strong><span>→</span><strong>{version.folders.find(folder => folder.id === dependency.successor_folder_id)?.name ?? "Folder"}</strong><small>FS · {dependency.lag_days} day lag</small></div>)}</div> : <div className="panel-empty">No dependencies configured.</div>}
-                    </section>
                   </div>
                 </div>}
-                {version.status !== "DRAFT" && <div className="dashboard-panel templates-readonly-panel"><div className="dashboard-panel-heading"><div><h3>Published structure</h3><p>{version.folders.length} folders · {version.work_roles.length} work roles · {version.dependencies.length} dependencies</p></div></div><div className="template-folder-list">{version.folders.map(folder => <div className="template-folder-item" key={folder.id}><div className="template-folder-title" style={{ paddingLeft: `${(folderDepths.get(folder.id) ?? 0) * 17}px` }}><span className="folder-symbol">▰</span><div><strong>{folder.name}</strong><small>{folder.schedule?.duration_days ?? "No"} day schedule</small></div></div><div className="template-folder-tags">{folder.required_roles.map(item => <span key={item.work_role_id}>{version.work_roles.find(role => role.id === item.work_role_id)?.name ?? "Role"} · {item.is_required ? "Required" : "Optional"}</span>)}</div></div>)}</div></div>}
+                {version.status !== "DRAFT" && <div className="dashboard-panel templates-readonly-panel"><div className="dashboard-panel-heading"><div><h3>Published structure</h3><p>{version.folders.length} folders · {version.work_roles.length} work roles</p></div></div><div className="template-folder-list">{version.folders.map(folder => <div className="template-folder-item" key={folder.id}><div className="template-folder-title" style={{ paddingLeft: `${(folderDepths.get(folder.id) ?? 0) * 17}px` }}><span className="folder-symbol">▰</span><div><strong>{folder.name}</strong><small>Folder structure</small></div></div><div className="template-folder-tags">{folder.required_roles.map(item => <span key={item.work_role_id}>{version.work_roles.find(role => role.id === item.work_role_id)?.name ?? "Role"} · {item.is_required ? "Required" : "Optional"}</span>)}</div></div>)}</div></div>}
               </div>}
             </>}
           </div>
