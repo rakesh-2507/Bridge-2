@@ -180,7 +180,6 @@ export type CoordinatorOption = {
   full_name: string;
   email: string;
   is_active: boolean;
-  system_roles: string[];
 };
 
 export function getProjectTemplates(token: string): Promise<ProjectTemplateOption[]> {
@@ -198,7 +197,7 @@ export async function getEligibleCoordinators(token: string): Promise<Coordinato
   });
   if (!response.ok) throw new Error(await readError(response));
   const data = await response.json() as { items: CoordinatorOption[] };
-  return data.items.filter(user => user.is_active && user.system_roles.includes("COORDINATOR"));
+  return data.items.filter(user => user.is_active);
 }
 
 export async function createProject(
