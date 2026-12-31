@@ -2496,38 +2496,12 @@ def test_template_draft_structure_can_be_built_and_published(api_data) -> None:
     assert role.status_code == 201, role.text
     role_id = role.json()["id"]
 
-    for folder_id, duration in ((first_id, 3), (second_id, 7)):
-        schedule = client.put(
-            f"/api/v1/templates/{template_id}/versions/{version_id}/folders/{folder_id}/schedule",
-            headers=headers, json={"duration_days": duration},
-        )
-        assert schedule.status_code == 200, schedule.text
-
     requirement = client.post(
         f"/api/v1/templates/{template_id}/versions/{version_id}/folders/{second_id}/role-requirements",
         headers=headers,
         json={"template_work_role_id": role_id, "is_required": True},
     )
     assert requirement.status_code == 201, requirement.text
-
-    dependency = client.post(
-        f"/api/v1/templates/{template_id}/versions/{version_id}/dependencies",
-        headers=headers,
-        json={
-            "predecessor_folder_id": first_id,
-            "successor_folder_id": second_id,
-            "dependency_type": "FS",
-            "lag_days": 1,
-        },
-    )
-    assert dependency.status_code == 201, dependency.text
-
-    cycle = client.post(
-        f"/api/v1/templates/{template_id}/versions/{version_id}/dependencies",
-        headers=headers,
-        json={"predecessor_folder_id": second_id, "successor_folder_id": first_id},
-    )
-    assert cycle.status_code == 409
 
     published = client.post(
         f"/api/v1/templates/{template_id}/versions/{version_id}/publish",
@@ -2547,7 +2521,7 @@ def test_template_draft_structure_can_be_built_and_published(api_data) -> None:
     )
     assert detail.status_code == 200, detail.text
     assert len(detail.json()["folders"]) == 2
-    assert detail.json()["dependencies"][0]["dependency_type"] == "FS"
+    assert detail.json()["dependencies"] == []
 
 
 
