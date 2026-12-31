@@ -66,8 +66,8 @@ from app.schemas.project import (
     ProjectMemberRequestResponse,
     ProjectMemberResponse,
     ProjectReopen,
-    ProjectUserSearchResult,
     ProjectResponse,
+    ProjectUserSearchResult,
     ProjectRoleAssignmentCreate,
     ProjectRoleAssignmentResponse,
 )
