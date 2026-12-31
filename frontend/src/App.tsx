@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { FormEvent } from "react";
-import { NavLink, Route, Routes } from "react-router-dom";
-import { apiBaseUrl, getProjects, getDashboardSummary, getNotifications, getUnreadNotificationCount, markNotificationRead, markAllNotificationsRead, login, logout, refreshSession, type DashboardSummary, type NotificationItem, type Project, type User } from "./api";
+import { Link, NavLink, Route, Routes, useParams } from "react-router-dom";
+import { apiBaseUrl, getProjects, getDashboardSummary, getProjectFolders, getProjectDocuments, getNotifications, getUnreadNotificationCount, markNotificationRead, markAllNotificationsRead, login, logout, refreshSession, type DashboardSummary, type NotificationItem, type Project, type ProjectFolder, type ProjectDocument, type User } from "./api";
 
 const navigation = [
   { label: "Overview", path: "/", icon: "⌂" },
@@ -82,6 +82,88 @@ function ProjectsPage({ projects, loading, error, onRetry }: { projects: Project
       {loading ? <div className="loading-state">Loading projects…</div> : projects.length ? <div className="project-grid">{projects.map(project => <ProjectCard key={project.id} project={project} />)}</div> : !error && <div className="empty-state"><div className="empty-icon">▦</div><h2>No projects yet</h2><p>Projects you can access will appear here.</p></div>}
     </section>
   );
+}
+
+
+function ProjectDetailPage({ token, projects }: { token: string; projects: Project[] }) {
+  const { projectId = "" } = useParams();
+  const project = projects.find(item => item.id === projectId);
+  const [folders, setFolders] = useState<ProjectFolder[]>([]);
+  const [documents, setDocuments] = useState<ProjectDocument[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  const loadDetails = useCallback(async () => {
+    if (!projectId) return;
+    setLoading(true);
+    setError("");
+    try {
+      const [folderItems, documentItems] = await Promise.all([
+        getProjectFolders(token, projectId),
+        getProjectDocuments(token, projectId),
+      ]);
+      setFolders(folderItems);
+      setDocuments(documentItems);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Could not load project workspace");
+    } finally {
+      setLoading(false);
+    }
+  }, [projectId, token]);
+
+  useEffect(() => { void loadDetails(); }, [loadDetails]);
+
+  const folderById = new Map(folders.map(folder => [folder.id, folder]));
+  const folderDepth = (folder: ProjectFolder): number => {
+    let depth = 0;
+    let parentId = folder.parent_folder_id;
+    const visited = new Set<string>([folder.id]);
+    while (parentId && folderById.has(parentId) && !visited.has(parentId)) {
+      visited.add(parentId);
+      depth += 1;
+      parentId = folderById.get(parentId)?.parent_folder_id ?? null;
+    }
+    return depth;
+  };
+  const totalDocuments = documents.length;
+  const activeAssignments = folders.reduce((total, folder) => total + folder.assignments.length, 0);
+
+  if (!project) return <section className="page"><PageContext title="Project workspace" /><div className="error-banner">This project is not available in your current project list. <Link to="/projects">Return to Projects</Link></div></section>;
+
+  return <section className="page">
+    <PageContext title="Projects" />
+    <Link className="back-link" to="/projects">← Back to projects</Link>
+    <div className="project-detail-heading">
+      <div><div className="eyebrow">{project.project_code} · PROJECT WORKSPACE</div><h1>{project.name}</h1><p className="muted">{project.description || "Project overview, folder structure and shared documents."}</p></div>
+      <StatusPill status={project.status} />
+    </div>
+    <div className="project-detail-metrics">
+      <div className="metric-card"><span>Project progress</span><strong>{project.progress_percentage === null ? "—" : `${project.progress_percentage}%`}</strong><small>Calculated from official folder progress</small></div>
+      <div className="metric-card"><span>Planned start</span><strong className="metric-date">{new Date(`${project.start_date}T00:00:00`).toLocaleDateString()}</strong><small>Project baseline</small></div>
+      <div className="metric-card"><span>Planned finish</span><strong className="metric-date">{project.calculated_end_date ? new Date(`${project.calculated_end_date}T00:00:00`).toLocaleDateString() : "Not scheduled"}</strong><small>Current calculated end date</small></div>
+      <div className="metric-card"><span>Documents</span><strong>{loading ? "—" : totalDocuments}</strong><small>{activeAssignments} active folder assignments</small></div>
+    </div>
+    {error && <div className="error-banner">{error} <button className="text-button" onClick={() => void loadDetails()}>Retry</button></div>}
+    {loading ? <div className="loading-state">Loading project workspace…</div> : <div className="project-detail-grid">
+      <section className="dashboard-panel project-folders-panel">
+        <div className="dashboard-panel-heading"><div><h2>Folder structure</h2><p>{folders.length} folders in this project</p></div></div>
+        {folders.length ? <div className="folder-table">
+          {folders.map(folder => <div className="folder-row" key={folder.id} style={{ paddingLeft: `${12 + folderDepth(folder) * 22}px` }}>
+            <span className="folder-symbol">{folder.parent_folder_id ? "↳" : "▰"}</span>
+            <div className="folder-main"><strong>{folder.name}</strong><small>{folder.folder_source === "TEMPLATE" ? "Official folder" : "Project folder"} · {folder.assignments.length} assignment{folder.assignments.length === 1 ? "" : "s"}{folder.assignments.some(item => item.is_key_person) ? " · Key Person assigned" : ""}</small></div>
+            <div className="folder-progress"><strong>{folder.schedule ? `${folder.schedule.progress_percentage}%` : "—"}</strong>{folder.schedule && <div className="progress-track"><div className="progress-value" style={{ width: `${folder.schedule.progress_percentage}%` }} /></div>}</div>
+          </div>)}
+        </div> : <div className="panel-empty">No folders are available in this project.</div>}
+      </section>
+      <section className="dashboard-panel project-documents-panel">
+        <div className="dashboard-panel-heading"><div><h2>Documents</h2><p>Files shared in accessible project folders</p></div></div>
+        {documents.length ? <div className="document-list">{documents.map(document => {
+          const currentVersion = document.versions.find(version => version.is_current);
+          return <div className="document-row" key={document.id}><span className="document-icon">▤</span><div className="document-main"><strong>{document.display_name}</strong><small>{folderById.get(document.folder_id)?.name ?? "Project folder"} · {currentVersion ? `v${currentVersion.version_number}` : "No version"} · {currentVersion?.scan_status ?? "Unknown scan status"}</small></div><span className={currentVersion?.bytes_available ? "document-state available" : "document-state"}>{currentVersion?.bytes_available ? "Available" : "Unavailable"}</span></div>;
+        })}</div> : <div className="panel-empty">No documents have been uploaded to this project yet.</div>}
+      </section>
+    </div>}
+  </section>;
 }
 
 function OverviewPage({ user, summary, loading, error, onRetry }: { user: User; summary: DashboardSummary | null; loading: boolean; error: string; onRetry: () => void }) {
@@ -266,7 +348,7 @@ export default function App() {
         <main className="main-area">
         <Routes>
           <Route path="/" element={<OverviewPage user={user} summary={dashboard} loading={dashboardLoading} error={dashboardError} onRetry={() => void loadDashboard(token)} />} />
-          <Route path="/projects" element={<ProjectsPage projects={projects} loading={loading} error={projectsError} onRetry={() => void loadWorkspace(token)} />} />
+          <Route path="/projects" element={<ProjectsPage projects={projects} loading={loading} error={projectsError} onRetry={() => void loadWorkspace(token)} />} />\n          <Route path="/projects/:projectId" element={<ProjectDetailPage token={token} projects={projects} />} />
           <Route path="/templates" element={<PlaceholderPage title="Templates" />} />
           <Route path="/team" element={<PlaceholderPage title="Team" />} />
           <Route path="/reports" element={<PlaceholderPage title="Reports" />} />
