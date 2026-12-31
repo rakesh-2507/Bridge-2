@@ -79,3 +79,18 @@ export type FolderAssignment = {
   is_key_person: boolean;
   status: string;
 };
+
+
+export type FolderAssignmentHistoryItem = {
+  id: string;
+  project_id: string;
+  project_folder_id: string;
+  project_member_id: string;
+  member_user_id: string;
+  member_name: string;
+  assigned_by: string | null;
+  assigned_at: string;
+  ended_at: string | null;
+  status: "ACTIVE" | "REVOKED" | string;
+  is_key_person: boolean;
+};
