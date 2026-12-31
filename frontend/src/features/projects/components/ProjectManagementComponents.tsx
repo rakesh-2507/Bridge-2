@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { ProjectFolder, ProjectMember, MembershipRequest } from "../api/projectApi";
+import type { ProjectFolder, ProjectMember, MembershipRequest } from "../types";
 import { addFolderAssignment, setFolderKeyPerson, revokeFolderAssignment } from "../api/projectApi";
 
 export function MembershipRequestReview({ request, folders, members, busy, onDecision }: {
