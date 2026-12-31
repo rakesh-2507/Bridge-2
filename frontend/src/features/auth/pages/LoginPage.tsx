@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { FormEvent } from "react";
-import { apiBaseUrl } from "../api/authApi";
+import { apiBaseUrl } from "../../../api";
 
 export default function LoginPage({ onLogin }: { onLogin: (email: string, password: string) => Promise<void> }) {
   const [email, setEmail] = useState("");
