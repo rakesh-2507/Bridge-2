@@ -17,6 +17,8 @@ from app.models.project import (
     ProjectCoordinatorAssignment,
     ProjectFolder,
     ProjectMember,
+    ProjectRoleAssignment,
+    TemplateWorkRole,
 )
 
 router = APIRouter(prefix="/projects", tags=["project workspace"])
@@ -233,6 +235,59 @@ def list_folder_assignment_history(
         }
         for assignment, member, member_user in records
     ]
+
+
+@router.get("/{project_id}/work-roles")
+def list_project_work_roles(
+    project_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Return the template work-role catalogue and visible project assignments."""
+    project, member_id = _project_read_scope(db, project_id, user)
+    roles = db.scalars(
+        select(TemplateWorkRole)
+        .where(TemplateWorkRole.template_version_id == project.template_version_id)
+        .order_by(TemplateWorkRole.name, TemplateWorkRole.id)
+    ).all()
+    query = (
+        select(ProjectRoleAssignment, ProjectMember, User, TemplateWorkRole)
+        .join(ProjectMember, ProjectMember.id == ProjectRoleAssignment.project_member_id)
+        .join(User, User.id == ProjectMember.user_id)
+        .join(TemplateWorkRole, TemplateWorkRole.id == ProjectRoleAssignment.template_work_role_id)
+        .where(ProjectRoleAssignment.project_id == project_id)
+    )
+    if member_id is not None:
+        query = query.where(ProjectRoleAssignment.project_member_id == member_id)
+    assignments = db.execute(
+        query.order_by(
+            ProjectRoleAssignment.assigned_at,
+            ProjectRoleAssignment.id,
+        )
+    ).all()
+    return {
+        "roles": [
+            {
+                "id": str(role.id),
+                "name": role.name,
+                "description": role.description,
+            }
+            for role in roles
+        ],
+        "assignments": [
+            {
+                "id": str(assignment.id),
+                "project_member_id": str(member.id),
+                "member_name": member_user.full_name,
+                "member_email": member_user.email,
+                "template_work_role_id": str(role.id),
+                "work_role_name": role.name,
+                "status": assignment.status,
+                "assigned_at": assignment.assigned_at,
+            }
+            for assignment, member, member_user, role in assignments
+        ],
+    }
 
 
 @router.get("/{project_id}/documents")
