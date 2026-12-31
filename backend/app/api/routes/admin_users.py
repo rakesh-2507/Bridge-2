@@ -28,6 +28,7 @@ from app.models.project import (
     ProjectMember,
     ProjectRoleAssignment,
 )
+from app.services.notifications import create_notification
 from app.schemas.admin_users import (
     AdminSystemRoleResponse,
     AdminUserCreate,
@@ -489,22 +490,79 @@ def deactivate_user(
             assignment.status = "ENDED"
             assignment.ended_at = now
 
+    new_coordinator_assignments: list[ProjectCoordinatorAssignment] = []
     for assignment in coordinator_rows:
         assignment.is_active = False
         assignment.ended_at = now
         assignment.reason = body.reason
         replacement = replacements[assignment.project_id]
-        db.add(ProjectCoordinatorAssignment(
+        new_assignment = ProjectCoordinatorAssignment(
             project_id=assignment.project_id,
             coordinator_user_id=replacement.id,
             assigned_by=actor.id,
             reason=f"Replacement following user deactivation: {body.reason}",
             is_active=True,
-        ))
+        )
+        db.add(new_assignment)
+        new_coordinator_assignments.append(new_assignment)
 
-    db.add(UserLifecycleAudit(
+    lifecycle_audit = UserLifecycleAudit(
         user_id=user.id, actor_user_id=actor.id, action="DEACTIVATED", reason=body.reason
-    ))
+    )
+    db.add(lifecycle_audit)
+    db.flush()
+
+    # Notify the active Coordinator for every project whose membership,
+    # folder assignment, or Coordinator assignment was affected.
+    affected_project_ids = {member.project_id for member in members}
+    affected_project_ids.update(item.project_id for item in coordinator_rows)
+    for project_id in sorted(affected_project_ids, key=str):
+        coordinator_id = db.scalar(
+            select(ProjectCoordinatorAssignment.coordinator_user_id)
+            .join(User, User.id == ProjectCoordinatorAssignment.coordinator_user_id)
+            .where(
+                ProjectCoordinatorAssignment.project_id == project_id,
+                ProjectCoordinatorAssignment.is_active.is_(True),
+                User.is_active.is_(True),
+            )
+            .limit(1)
+        )
+        if coordinator_id is not None:
+            create_notification(
+                db,
+                recipient_user_id=coordinator_id,
+                event_type="USER_DEACTIVATED_IMPACT",
+                title="User deactivation affected project",
+                message=(
+                    "A user was deactivated. Review the affected project memberships "
+                    "and folder assignments."
+                ),
+                deduplication_key=(
+                    f"{lifecycle_audit.id}:USER_DEACTIVATED_IMPACT:project:"
+                    f"{project_id}:{coordinator_id}"
+                ),
+                project_id=project_id,
+                reference_type="project",
+                reference_id=project_id,
+            )
+
+    for assignment in new_coordinator_assignments:
+        replacement = replacements[assignment.project_id]
+        create_notification(
+            db,
+            recipient_user_id=replacement.id,
+            event_type="PROJECT_COORDINATOR_ASSIGNED",
+            title="Project assigned",
+            message=f"You have been assigned as Coordinator for project {assignment.project_id}.",
+            deduplication_key=(
+                f"{assignment.id}:PROJECT_COORDINATOR_ASSIGNED:project:"
+                f"{assignment.project_id}:{replacement.id}"
+            ),
+            project_id=assignment.project_id,
+            reference_type="project",
+            reference_id=assignment.project_id,
+        )
+
     db.commit()
     db.refresh(user)
     roles = _role_codes_by_user(db, [user.id]).get(user.id, [])
