@@ -3394,3 +3394,66 @@ def test_project_work_roles_and_assignments_are_visible_with_member_scoping(api_
     assert len(member_payload["roles"]) == 1
     assert len(member_payload["assignments"]) == 1
     assert member_payload["assignments"][0]["project_member_id"] == member_records[0]["id"]
+
+
+def test_coordinator_can_configure_project_schedule(api_data) -> None:
+    client, db, data = api_data
+    from app.core.security import hash_password
+
+    data["admin"].password_hash = hash_password("Api-Test-Password-42")
+    data["coordinator"].password_hash = hash_password("Api-Test-Password-42")
+    db.commit()
+    admin_token = client.post(
+        "/api/v1/auth/login",
+        json={"email": data["admin"].email, "password": "Api-Test-Password-42"},
+    ).json()["access_token"]
+    admin_headers = {"Authorization": f"Bearer {admin_token}"}
+    created = client.post(
+        "/api/v1/projects",
+        headers=admin_headers,
+        json={
+            "project_code": "SCHEDULE-API",
+            "name": "Schedule API Project",
+            "template_version_id": str(data["template_version"].id),
+            "start_date": "2027-02-01",
+            "coordinator_user_id": str(data["coordinator"].id),
+        },
+    )
+    assert created.status_code == 201, created.text
+    project_id = created.json()["id"]
+
+    coordinator_token = client.post(
+        "/api/v1/auth/login",
+        json={"email": data["coordinator"].email, "password": "Api-Test-Password-42"},
+    ).json()["access_token"]
+    coordinator_headers = {"Authorization": f"Bearer {coordinator_token}"}
+    folders = client.get(
+        f"/api/v1/projects/{project_id}/schedule",
+        headers=coordinator_headers,
+    )
+    assert folders.status_code == 200, folders.text
+    folder_id = folders.json()["folders"][0]["project_folder_id"]
+
+    saved = client.put(
+        f"/api/v1/projects/{project_id}/schedule",
+        headers=coordinator_headers,
+        json={
+            "folders": [
+                {
+                    "project_folder_id": folder_id,
+                    "duration_days": 5,
+                    "planned_start_date": "2027-02-01",
+                }
+            ],
+            "dependencies": [],
+        },
+    )
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["calculated_end_date"] == "2027-02-05"
+    assert saved.json()["folders"][0]["planned_end_date"] == "2027-02-05"
+
+    admin_read = client.get(
+        f"/api/v1/projects/{project_id}/schedule",
+        headers=admin_headers,
+    )
+    assert admin_read.status_code == 404
