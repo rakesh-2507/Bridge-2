@@ -108,7 +108,6 @@ def create_user(
     actor: User = Depends(admin_required),
     db: Session = Depends(get_db),
 ) -> AdminUserResponse:
-    roles = _resolve_roles(db, body.system_roles)
     user = User(
         full_name=body.full_name,
         email=body.email,
@@ -118,10 +117,6 @@ def create_user(
     db.add(user)
     try:
         db.flush()
-        db.add_all(
-            UserSystemRole(user_id=user.id, role_id=role.id, assigned_by=actor.id)
-            for role in roles
-        )
         db.commit()
     except IntegrityError:
         db.rollback()
@@ -129,7 +124,7 @@ def create_user(
             status_code=409, detail="A user with this email already exists"
         ) from None
     db.refresh(user)
-    return _user_response(user, [role.code for role in roles])
+    return _user_response(user, [])
 
 
 @router.get("/users", response_model=AdminUserListResponse)
