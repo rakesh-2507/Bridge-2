@@ -30,6 +30,7 @@ from app.models.project import (
     ProjectFolder,
     ProjectLifecycleAudit,
     ProjectMember,
+    ProjectMemberRequest,
     ProjectRoleAssignment,
     ProjectTemplate,
     ScheduleDependency,
@@ -61,6 +62,9 @@ from app.schemas.project import (
     ProjectMemberCreate,
     ProjectMemberLeaveResponse,
     ProjectMemberRemove,
+    ProjectMemberRequestCreate,
+    ProjectMemberRequestDecision,
+    ProjectMemberRequestResponse,
     ProjectMemberResponse,
     ProjectReopen,
     ProjectResponse,
@@ -731,89 +735,330 @@ def list_project_coordinator_history(
     ]
 
 
-@router.post(
-    "/{project_id}/members/me/leave",
-    response_model=ProjectMemberLeaveResponse,
-)
-def leave_project(
+def _member_request_response(request: ProjectMemberRequest, member: ProjectMember) -> ProjectMemberRequestResponse:
+    return ProjectMemberRequestResponse(
+        id=str(request.id),
+        project_id=str(request.project_id),
+        project_member_id=str(request.project_member_id),
+        user_id=str(member.user_id),
+        request_type=request.request_type,
+        reason=request.reason,
+        status=request.status,
+        reviewed_by=str(request.reviewed_by) if request.reviewed_by else None,
+        review_note=request.review_note,
+        created_at=request.created_at,
+        reviewed_at=request.reviewed_at,
+        withdrawn_at=request.withdrawn_at,
+    )
+
+
+def _create_membership_request(
+    *,
     project_id: uuid.UUID,
-    user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
-) -> ProjectMemberLeaveResponse:
+    request_type: str,
+    body: ProjectMemberRequestCreate,
+    user: User,
+    db: Session,
+) -> ProjectMemberRequestResponse:
     project = db.scalar(select(Project).where(Project.id == project_id).with_for_update())
     if project is None:
         raise HTTPException(status_code=404, detail="Project not found")
-    if project.status not in {"DRAFT", "ACTIVE"}:
-        raise HTTPException(status_code=409, detail="Membership cannot be left in the current project state")
-    member = db.scalar(
-        select(ProjectMember)
-        .where(
+    if request_type == "LEAVE":
+        if project.status not in {"DRAFT", "ACTIVE"}:
+            raise HTTPException(status_code=409, detail="Leave requests are unavailable in the current project state")
+        member = db.scalar(select(ProjectMember).where(
             ProjectMember.project_id == project.id,
             ProjectMember.user_id == user.id,
             ProjectMember.status == "ACTIVE",
-        )
-        .with_for_update()
+        ).with_for_update())
+        if member is None:
+            raise HTTPException(status_code=404, detail="Active project membership not found")
+    else:
+        if project.status not in {"ACTIVE", "ON_HOLD"}:
+            raise HTTPException(status_code=409, detail="Rejoin requests require an active or on-hold project")
+        member = db.scalar(select(ProjectMember).where(
+            ProjectMember.project_id == project.id,
+            ProjectMember.user_id == user.id,
+        ).order_by(ProjectMember.joined_at.desc(), ProjectMember.created_at.desc()).limit(1).with_for_update())
+        if member is None or member.status == "ACTIVE":
+            raise HTTPException(status_code=409, detail="No previous inactive membership is available to rejoin")
+        if not user.is_active or not _has_role(db, user.id, "PROJECT_MEMBER"):
+            raise HTTPException(status_code=422, detail="Rejoining requires an active user with the PROJECT_MEMBER role")
+    pending = db.scalar(select(ProjectMemberRequest.id).where(
+        ProjectMemberRequest.project_member_id == member.id,
+        ProjectMemberRequest.status == "PENDING",
+    ).limit(1))
+    if pending is not None:
+        raise HTTPException(status_code=409, detail="A membership request is already pending")
+    request = ProjectMemberRequest(
+        project_id=project.id,
+        project_member_id=member.id,
+        request_type=request_type,
+        reason=body.reason,
+        status="PENDING",
     )
-    if member is None:
-        raise HTTPException(status_code=404, detail="Active project membership not found")
-    key_person = db.scalar(
-        select(FolderAssignment.id).where(
-            FolderAssignment.project_id == project.id,
-            FolderAssignment.project_member_id == member.id,
-            FolderAssignment.status == "ACTIVE",
-            FolderAssignment.is_key_person.is_(True),
-        )
-        .limit(1)
-        .with_for_update()
+    db.add(request)
+    db.flush()
+    event_type = "PROJECT_MEMBER_LEAVE_REQUESTED" if request_type == "LEAVE" else "PROJECT_MEMBER_REJOIN_REQUESTED"
+    _notify_project_coordinator(
+        db, project.id, event_id=request.id, event_type=event_type,
+        title="Membership request needs review",
+        message=f"{user.full_name} requested to {'leave' if request_type == 'LEAVE' else 'rejoin'} {project.name}.",
+        reference_type="membership_request", reference_id=request.id,
     )
-    if key_person is not None:
-        raise HTTPException(
-            status_code=409,
-            detail="Ask the Coordinator to appoint a replacement Key Person before leaving",
-        )
-
-    now = datetime.now(UTC)
-    assignments = db.scalars(
-        select(FolderAssignment).where(
-            FolderAssignment.project_id == project.id,
-            FolderAssignment.project_member_id == member.id,
-            FolderAssignment.status == "ACTIVE",
-        )
-        .with_for_update()
-    ).all()
-    for assignment in assignments:
-        assignment.status = "REVOKED"
-        assignment.ended_at = now
-
-    role_assignments = db.scalars(
-        select(ProjectRoleAssignment)
-        .where(
-            ProjectRoleAssignment.project_id == project.id,
-            ProjectRoleAssignment.project_member_id == member.id,
-            ProjectRoleAssignment.status == "ACTIVE",
-        )
-        .with_for_update()
-    ).all()
-    for assignment in role_assignments:
-        assignment.status = "ENDED"
-        assignment.ended_at = now
-
-    member.status = "LEFT"
-    member.left_at = now
     try:
         db.commit()
     except IntegrityError:
         db.rollback()
-        raise HTTPException(status_code=409, detail="Membership changed concurrently") from None
-    db.refresh(member)
-    return ProjectMemberLeaveResponse(
-        id=str(member.id),
-        project_id=str(member.project_id),
-        user_id=str(member.user_id),
-        status=member.status,
-        removal_reason=member.removal_reason,
-        left_at=member.left_at,
+        raise HTTPException(status_code=409, detail="A membership request is already pending") from None
+    db.refresh(request)
+    return _member_request_response(request, member)
+
+
+@router.post(
+    "/{project_id}/members/me/leave-requests",
+    response_model=ProjectMemberRequestResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def request_project_leave(
+    project_id: uuid.UUID,
+    body: ProjectMemberRequestCreate,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> ProjectMemberRequestResponse:
+    return _create_membership_request(
+        project_id=project_id, request_type="LEAVE", body=body, user=user, db=db
     )
+
+
+@router.post(
+    "/{project_id}/members/me/rejoin-requests",
+    response_model=ProjectMemberRequestResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def request_project_rejoin(
+    project_id: uuid.UUID,
+    body: ProjectMemberRequestCreate,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> ProjectMemberRequestResponse:
+    return _create_membership_request(
+        project_id=project_id, request_type="REJOIN", body=body, user=user, db=db
+    )
+
+
+@router.get(
+    "/{project_id}/membership-requests",
+    response_model=list[ProjectMemberRequestResponse],
+)
+def list_project_membership_requests(
+    project_id: uuid.UUID,
+    request_status: str | None = None,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[ProjectMemberRequestResponse]:
+    project = _coordinator_project(db, project_id, user)
+    if request_status is not None and request_status not in {"PENDING", "APPROVED", "REJECTED", "WITHDRAWN"}:
+        raise HTTPException(status_code=422, detail="Invalid membership request status")
+    statement = (
+        select(ProjectMemberRequest, ProjectMember)
+        .join(ProjectMember, ProjectMember.id == ProjectMemberRequest.project_member_id)
+        .where(ProjectMemberRequest.project_id == project.id)
+        .order_by(ProjectMemberRequest.created_at.desc(), ProjectMemberRequest.id)
+    )
+    if request_status:
+        statement = statement.where(ProjectMemberRequest.status == request_status)
+    return [
+        _member_request_response(request, member)
+        for request, member in db.execute(statement).all()
+    ]
+
+
+@router.post(
+    "/{project_id}/membership-requests/{request_id}/withdraw",
+    response_model=ProjectMemberRequestResponse,
+)
+def withdraw_membership_request(
+    project_id: uuid.UUID,
+    request_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> ProjectMemberRequestResponse:
+    request = db.scalar(select(ProjectMemberRequest).where(
+        ProjectMemberRequest.id == request_id,
+        ProjectMemberRequest.project_id == project_id,
+    ).with_for_update())
+    if request is None:
+        raise HTTPException(status_code=404, detail="Membership request not found")
+    member = db.get(ProjectMember, request.project_member_id)
+    if member is None or member.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Membership request not found")
+    if request.status != "PENDING":
+        raise HTTPException(status_code=409, detail="Only pending requests can be withdrawn")
+    now = datetime.now(UTC)
+    request.status = "WITHDRAWN"
+    request.withdrawn_at = now
+    project = db.get(Project, project_id)
+    _notify_project_coordinator(
+        db, project_id, event_id=request.id, event_type="PROJECT_MEMBER_REQUEST_WITHDRAWN",
+        title="Membership request withdrawn",
+        message=f"{user.full_name} withdrew their {request.request_type.lower()} request for {project.name}.",
+        reference_type="membership_request", reference_id=request.id,
+    )
+    db.commit()
+    db.refresh(request)
+    return _member_request_response(request, member)
+
+
+@router.post(
+    "/{project_id}/membership-requests/{request_id}/decision",
+    response_model=ProjectMemberRequestResponse,
+)
+def decide_membership_request(
+    project_id: uuid.UUID,
+    request_id: uuid.UUID,
+    body: ProjectMemberRequestDecision,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> ProjectMemberRequestResponse:
+    project = _coordinator_project(db, project_id, user)
+    if project.status not in {"DRAFT", "ACTIVE", "ON_HOLD"}:
+        raise HTTPException(status_code=409, detail="Membership requests cannot be decided in the current project state")
+    request = db.scalar(select(ProjectMemberRequest).where(
+        ProjectMemberRequest.id == request_id,
+        ProjectMemberRequest.project_id == project.id,
+        ProjectMemberRequest.status == "PENDING",
+    ).with_for_update())
+    if request is None:
+        raise HTTPException(status_code=404, detail="Pending membership request not found")
+    member = db.scalar(select(ProjectMember).where(
+        ProjectMember.id == request.project_member_id,
+        ProjectMember.project_id == project.id,
+    ).with_for_update())
+    if member is None:
+        raise HTTPException(status_code=409, detail="Membership history record is unavailable")
+    now = datetime.now(UTC)
+    if body.decision == "REJECT":
+        if not body.review_note:
+            raise HTTPException(status_code=422, detail="A review note is required when rejecting a request")
+        request.status = "REJECTED"
+        request.review_note = body.review_note
+        request.reviewed_by = user.id
+        request.reviewed_at = now
+        event_type = (
+            "PROJECT_MEMBER_LEAVE_REJECTED" if request.request_type == "LEAVE"
+            else "PROJECT_MEMBER_REJOIN_REJECTED"
+        )
+        title = "Membership request rejected"
+        message = f"Your request to {'leave' if request.request_type == 'LEAVE' else 'rejoin'} {project.name} was rejected."
+    elif request.request_type == "LEAVE":
+        if member.status != "ACTIVE":
+            raise HTTPException(status_code=409, detail="The membership is no longer active")
+        assignments = db.scalars(select(FolderAssignment).where(
+            FolderAssignment.project_id == project.id,
+            FolderAssignment.project_member_id == member.id,
+            FolderAssignment.status == "ACTIVE",
+        ).with_for_update()).all()
+        key_person_assignments = [item for item in assignments if item.is_key_person]
+        replacements: dict[uuid.UUID, FolderAssignment] = {}
+        try:
+            for folder_key, replacement_member_key in body.key_person_replacements.items():
+                folder_uuid = uuid.UUID(folder_key)
+                replacement_member_uuid = uuid.UUID(replacement_member_key)
+                replacement = db.scalar(
+                    select(FolderAssignment)
+                    .join(ProjectMember, ProjectMember.id == FolderAssignment.project_member_id)
+                    .join(User, User.id == ProjectMember.user_id)
+                    .join(UserSystemRole, UserSystemRole.user_id == User.id)
+                    .join(SystemRole, SystemRole.id == UserSystemRole.role_id)
+                    .where(
+                        FolderAssignment.project_id == project.id,
+                        FolderAssignment.project_folder_id == folder_uuid,
+                        FolderAssignment.project_member_id == replacement_member_uuid,
+                        FolderAssignment.status == "ACTIVE",
+                        FolderAssignment.is_key_person.is_(False),
+                        ProjectMember.status == "ACTIVE",
+                        User.is_active.is_(True),
+                        SystemRole.code == "PROJECT_MEMBER",
+                    ).with_for_update()
+                )
+                if replacement is None:
+                    raise HTTPException(status_code=422, detail="Each replacement must be an active direct assignee of that folder")
+                replacements[folder_uuid] = replacement
+        except ValueError:
+            raise HTTPException(status_code=422, detail="Invalid folder or replacement member ID") from None
+        required_folder_ids = {item.project_folder_id for item in key_person_assignments}
+        if set(replacements) != required_folder_ids:
+            raise HTTPException(
+                status_code=409,
+                detail="Appoint a replacement Key Person for every folder before approving this leave request",
+            )
+        for assignment in key_person_assignments:
+            assignment.is_key_person = False
+        db.flush()
+        for replacement in replacements.values():
+            replacement.is_key_person = True
+        for assignment in assignments:
+            assignment.status = "REVOKED"
+            assignment.ended_at = now
+        role_assignments = db.scalars(select(ProjectRoleAssignment).where(
+            ProjectRoleAssignment.project_id == project.id,
+            ProjectRoleAssignment.project_member_id == member.id,
+            ProjectRoleAssignment.status == "ACTIVE",
+        ).with_for_update()).all()
+        for assignment in role_assignments:
+            assignment.status = "ENDED"
+            assignment.ended_at = now
+        member.status = "LEFT"
+        member.left_at = now
+        member.removal_reason = request.reason
+        request.status = "APPROVED"
+        request.reviewed_by = user.id
+        request.reviewed_at = now
+        event_type = "PROJECT_MEMBER_LEAVE_APPROVED"
+        title = "Leave request approved"
+        message = f"Your membership in {project.name} has ended."
+    else:
+        if project.status not in {"ACTIVE", "ON_HOLD"}:
+            raise HTTPException(status_code=409, detail="Rejoin approval requires an active or on-hold project")
+        if member.status == "ACTIVE":
+            raise HTTPException(status_code=409, detail="User is already an active project member")
+        target = db.scalar(select(User).where(User.id == member.user_id).with_for_update())
+        if target is None or not target.is_active or not _has_role(db, target.id, "PROJECT_MEMBER"):
+            raise HTTPException(status_code=409, detail="User is no longer eligible to rejoin this project")
+        active_membership = db.scalar(select(ProjectMember.id).where(
+            ProjectMember.project_id == project.id,
+            ProjectMember.user_id == target.id,
+            ProjectMember.status == "ACTIVE",
+        ).limit(1))
+        if active_membership is not None:
+            raise HTTPException(status_code=409, detail="User already has an active project membership")
+        new_member = ProjectMember(
+            project_id=project.id,
+            user_id=target.id,
+            status="ACTIVE",
+            created_by=user.id,
+        )
+        db.add(new_member)
+        db.flush()
+        request.status = "APPROVED"
+        request.reviewed_by = user.id
+        request.reviewed_at = now
+        event_type = "PROJECT_MEMBER_REJOIN_APPROVED"
+        title = "Rejoin request approved"
+        message = f"Your request to rejoin {project.name} was approved. The Coordinator will assign your new work roles and folders."
+    _notify_user(
+        db, recipient_user_id=member.user_id, event_id=request.id,
+        event_type=event_type, title=title, message=message,
+        project_id=project.id, reference_type="membership_request", reference_id=request.id,
+    )
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Membership request changed concurrently") from None
+    db.refresh(request)
+    return _member_request_response(request, member)
 
 
 @router.get("/{project_id}/members", response_model=list[ProjectMemberResponse])
