@@ -11,10 +11,12 @@ export default function MyMembershipPanel({
   token,
   project,
   membership,
+  onRefresh,
 }: {
   token: string;
   project: Project;
   membership: ProjectMember;
+  onRefresh: () => Promise<void> | void;
 }) {
   const [requests, setRequests] = useState<MembershipRequest[]>([]);
   const [reason, setReason] = useState("");
@@ -82,7 +84,10 @@ export default function MyMembershipPanel({
           <h2>My project membership</h2>
           <p>Membership status, requests and request history</p>
         </div>
-        <span className={`membership-state ${isActive ? "is-active" : "is-inactive"}`}>{membership.status}</span>
+        <div className="membership-heading-actions">
+          <span className={`membership-state ${isActive ? "is-active" : "is-inactive"}`}>{membership.status}</span>
+          <button type="button" className="text-button" onClick={() => void onRefresh()}>Refresh status</button>
+        </div>
       </div>
 
       {pendingRequest ? (
