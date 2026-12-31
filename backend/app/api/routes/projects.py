@@ -2136,7 +2136,8 @@ def activate_project_endpoint(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> ProjectResponse:
-    project = _lifecycle_project(db, project_id, user)
+    # Project activation is a Coordinator responsibility after setup is complete.
+    project = _coordinator_project(db, project_id, user)
     previous_status = project.status
     try:
         activate_project(db, project.id)
