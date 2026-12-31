@@ -316,6 +316,26 @@ def test_coordinator_adds_member_assigns_work_role_and_activates(api_data) -> No
         },
     )
     assert role.status_code == 201, role.text
+    # Schedules are project-specific and are now configured after template creation.
+    from datetime import date
+
+    project_folders = db.scalars(
+        select(ProjectFolder).where(ProjectFolder.project_id == uuid.UUID(project_id))
+    ).all()
+    for folder in project_folders:
+        db.add(
+            FolderSchedule(
+                project_id=uuid.UUID(project_id),
+                project_folder_id=folder.id,
+                folder_source="TEMPLATE",
+                planned_start_date=date(2027, 2, 1),
+                planned_end_date=date(2027, 2, 5),
+                duration_days=5,
+            )
+        )
+    project = db.get(Project, uuid.UUID(project_id))
+    project.calculated_end_date = date(2027, 2, 5)
+    db.commit()
     activated = client.post(f"/api/v1/projects/{project_id}/activate", headers=headers)
     assert activated.status_code == 200, activated.text
     assert activated.json()["status"] == "ACTIVE"
