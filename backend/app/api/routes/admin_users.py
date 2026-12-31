@@ -36,6 +36,7 @@ from app.schemas.admin_users import (
     AdminUserListResponse,
     AdminUserResponse,
     AdminUserRolesUpdate,
+    AdminUserUpdate,
 )
 from app.services.notifications import create_notification
 
@@ -170,6 +171,27 @@ def get_user(
     db: Session = Depends(get_db),
 ) -> AdminUserResponse:
     user = _get_user_or_404(db, user_id)
+    roles = _role_codes_by_user(db, [user.id]).get(user.id, [])
+    return _user_response(user, roles)
+
+
+@router.put("/users/{user_id}", response_model=AdminUserResponse)
+def update_user(
+    user_id: uuid.UUID,
+    body: AdminUserUpdate,
+    db: Session = Depends(get_db),
+) -> AdminUserResponse:
+    user = db.scalar(select(User).where(User.id == user_id).with_for_update())
+    if user is None:
+        raise HTTPException(status_code=404, detail="User not found")
+    user.full_name = body.full_name
+    user.email = body.email
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="A user with this email already exists") from None
+    db.refresh(user)
     roles = _role_codes_by_user(db, [user.id]).get(user.id, [])
     return _user_response(user, roles)
 
