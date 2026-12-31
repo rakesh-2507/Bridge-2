@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { NavLink, Route, Routes, useNavigate } from "react-router-dom";
-import { getDashboardSummary, getNotifications, getUnreadNotificationCount, markNotificationRead, markAllNotificationsRead, login, logout, refreshSession, type DashboardSummary, type NotificationItem, type User } from "./api";
+import { getDashboardSummary, getNotifications, getUnreadNotificationCount, markNotificationRead, markAllNotificationsRead, type DashboardSummary, type NotificationItem } from "./api";
+import { useAuth } from "./features/auth/AuthProvider";
 import { getProjects } from "./features/projects/api/projectApi";
 import type { Project } from "./features/projects/types";
 import PageContext from "./shared/components/PageContext";
@@ -24,24 +25,17 @@ function PlaceholderPage({ title }: { title: string }) {
 
 export default function App() {
   const navigate = useNavigate();
-  const [token, setToken] = useState("");
-  const [user, setUser] = useState<User | null>(null);
+  const { token, user, status: authStatus, login, logout } = useAuth();
   const [projects, setProjects] = useState<Project[]>([]);
   const [dashboard, setDashboard] = useState<DashboardSummary | null>(null);
   const [dashboardLoading, setDashboardLoading] = useState(true);
   const [dashboardError, setDashboardError] = useState("");
   const [loading, setLoading] = useState(true);
   const [projectsError, setProjectsError] = useState("");
-  const [booting, setBooting] = useState(true);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [notificationsError, setNotificationsError] = useState("");
-  const acceptSession = useCallback((session: { access_token: string; user: User }) => {
-    setToken(session.access_token);
-    setUser(session.user);
-  }, []);
-
   const loadDashboard = useCallback(async (accessToken: string) => {
     setDashboardLoading(true);
     setDashboardError("");
@@ -66,17 +60,6 @@ export default function App() {
     }
   }, []);
 
-  useEffect(() => {
-    let active = true;
-    refreshSession().then(session => {
-      if (!active) return;
-      acceptSession(session);
-    }).catch(() => {
-      if (active) setBooting(false);
-    });
-    return () => { active = false; };
-  }, [acceptSession]);
-
   const loadNotifications = useCallback(async (accessToken: string) => {
     try {
       const [result, unread] = await Promise.all([
@@ -93,16 +76,10 @@ export default function App() {
 
   useEffect(() => {
     if (!token) return;
-    setBooting(false);
     void loadWorkspace(token);
     void loadDashboard(token);
     void loadNotifications(token);
   }, [token, loadWorkspace, loadDashboard, loadNotifications]);
-
-  async function handleLogin(email: string, password: string) {
-    const session = await login(email, password);
-    acceptSession(session);
-  }
 
   async function handleNotificationClick(item: NotificationItem) {
     if (!item.is_read) {
@@ -126,22 +103,8 @@ export default function App() {
     }
   }
 
-  async function handleLogout() {
-    if (token) {
-      try { await logout(token); } catch { /* Local sign-out still clears the workspace. */ }
-    }
-    setToken("");
-    setUser(null);
-    setProjects([]);
-    setDashboard(null);
-    setDashboardLoading(true);
-    setNotifications([]);
-    setUnreadCount(0);
-    setNotificationsOpen(false);
-  }
-
-  if (booting) return <div className="boot-screen"><div className="brand-mark">B</div><span>Loading Bridge workspace…</span></div>;
-  if (!user || !token) return <LoginPage onLogin={handleLogin} />;
+  if (authStatus === "loading") return <div className="boot-screen"><div className="brand-mark">B</div><span>Loading Bridge workspace…</span></div>;
+  if (!user || !token) return <LoginPage onLogin={login} />;
 
   return (
     <div className="app-shell">
@@ -149,7 +112,7 @@ export default function App() {
       <div className="workspace-body">
         <aside className="sidebar" aria-label="Main navigation">
           <nav aria-label="Workspace">{navigation.map(item => <NavLink key={item.path} to={item.path} end={item.path === "/"} title={item.label} aria-label={item.label} className={({ isActive }) => "nav-link" + (isActive ? " active" : "")}><span className="nav-icon" aria-hidden="true">{item.icon}</span><span className="nav-text">{item.label}</span></NavLink>)}</nav>
-          <div className="sidebar-bottom"><div className="avatar" title={user.full_name} aria-label={user.full_name}>{user.full_name.slice(0, 1).toUpperCase()}</div><button className="logout-button" onClick={handleLogout} title="Sign out" aria-label="Sign out">↪</button></div>
+          <div className="sidebar-bottom"><div className="avatar" title={user.full_name} aria-label={user.full_name}>{user.full_name.slice(0, 1).toUpperCase()}</div><button className="logout-button" onClick={() => { void logout(); setProjects([]); setDashboard(null); setDashboardLoading(true); setNotifications([]); setUnreadCount(0); setNotificationsOpen(false); }} title="Sign out" aria-label="Sign out">↪</button></div>
         </aside>
         <main className="main-area">
         <Routes>
