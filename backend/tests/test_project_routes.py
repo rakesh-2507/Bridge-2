@@ -3485,6 +3485,7 @@ def test_admin_can_delete_untouched_draft_project(api_data) -> None:
     )
     assert created.status_code == 201, created.text
     project_id = uuid.UUID(created.json()["id"])
+    configure_project_test_schedules(db, project_id)
     folder_ids = db.scalars(
         select(ProjectFolder.id).where(ProjectFolder.project_id == project_id)
     ).all()
@@ -3497,6 +3498,7 @@ def test_admin_can_delete_untouched_draft_project(api_data) -> None:
     assert db.get(Project, project_id) is None
     assert db.scalar(select(ProjectFolder.id).where(ProjectFolder.id.in_(folder_ids))) is None
     assert db.scalar(select(ProjectMember.id).where(ProjectMember.id.in_(member_ids))) is None
+    assert db.scalar(select(FolderSchedule.id).where(FolderSchedule.project_id == project_id)) is None
 
 
 def test_admin_cannot_delete_non_draft_project(api_data) -> None:
