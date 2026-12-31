@@ -191,6 +191,16 @@ export function getProjectTemplates(token: string): Promise<ProjectTemplateOptio
   });
 }
 
+export async function searchEligibleProjectMembers(token: string, query: string): Promise<ProjectUserOption[]> {
+  const params = new URLSearchParams({ q: query.trim(), is_active: "true", page: "1", page_size: "100" });
+  const response = await fetch(`${apiBaseUrl()}${API_PREFIX}/admin/users?${params.toString()}`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!response.ok) throw new Error(await readError(response));
+  const data = await response.json() as { items: ProjectUserOption[] };
+  return data.items;
+}
+
 export async function getEligibleCoordinators(token: string): Promise<CoordinatorOption[]> {
   const response = await fetch(`${apiBaseUrl()}${API_PREFIX}/admin/users?is_active=true&page=1&page_size=100`, {
     headers: { Authorization: `Bearer ${token}` },
