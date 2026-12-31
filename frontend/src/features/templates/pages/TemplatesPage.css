@@ -44,3 +44,8 @@
 .creation-only .templates-workspace{display:none}
 
 .template-tree-row.is-child{margin-left:calc(18px * var(--folder-depth,1))}
+
+
+.template-delete-button{border-color:#f0c7c7!important;color:#b42318!important;background:#fffafa!important}
+.template-delete-button:hover:not(:disabled){border-color:#d92d20!important;background:#fff1f0!important}
+.template-delete-button:disabled{opacity:.55;cursor:not-allowed}
