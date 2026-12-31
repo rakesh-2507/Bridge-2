@@ -125,3 +125,60 @@ export async function markAllNotificationsRead(token: string): Promise<void> {
   });
   if (!response.ok) throw new Error(await readError(response));
 }
+
+
+export type DashboardProject = {
+  id: string;
+  project_code: string;
+  name: string;
+  description: string | null;
+  start_date: string;
+  calculated_end_date: string | null;
+  status: string;
+  coordinator_user_id: string | null;
+  progress_percentage: number | null;
+  roles: string[];
+};
+
+export type DashboardWorkItem = {
+  project_id: string;
+  project_name: string;
+  folder_id: string;
+  folder_name: string;
+  progress_percentage: number;
+  planned_start_date: string;
+  planned_end_date: string;
+  is_key_person: boolean;
+  schedule_state: string;
+};
+
+export type DashboardSummary = {
+  user_id: string;
+  is_admin: boolean;
+  project_count: number;
+  project_status_counts: Record<string, number>;
+  projects: DashboardProject[];
+  assigned_work: DashboardWorkItem[];
+  overdue_work: DashboardWorkItem[];
+  upcoming_work: DashboardWorkItem[];
+  pending_membership_requests: Array<{
+    id: string; project_id: string; project_name: string; user_id: string;
+    request_type: string; reason: string; created_at: string;
+  }>;
+  pending_delay_requests: Array<{
+    id: string; project_id: string; project_name: string; folder_id: string;
+    folder_name: string; explanation: string; submitted_at: string;
+  }>;
+  counts: {
+    assigned_folders: number; overdue_folders: number; upcoming_deadlines: number;
+    pending_membership_requests: number; pending_delay_requests: number;
+  };
+};
+
+export async function getDashboardSummary(token: string): Promise<DashboardSummary> {
+  const response = await fetch(`${API_BASE}${API_PREFIX}/dashboard/summary`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!response.ok) throw new Error(await readError(response));
+  return response.json() as Promise<DashboardSummary>;
+}
