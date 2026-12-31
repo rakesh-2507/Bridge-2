@@ -2506,10 +2506,12 @@ def test_notification_retention_purges_only_expired_rows_in_batches(api_data) ->
     )
     db.add_all([expired, recent])
     db.commit()
+    expired_id = expired.id
+    recent_id = recent.id
 
     deleted = purge_expired_notifications(db, now=now, batch_size=1)
     db.commit()
 
     assert deleted == 1
-    assert db.get(Notification, expired.id) is None
-    assert db.get(Notification, recent.id) is not None
+    assert db.get(Notification, expired_id) is None
+    assert db.get(Notification, recent_id) is not None
