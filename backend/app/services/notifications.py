@@ -3,9 +3,9 @@
 import uuid
 from datetime import UTC, datetime, timedelta
 
+from sqlalchemy import delete, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
-from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.models.notifications import Notification
