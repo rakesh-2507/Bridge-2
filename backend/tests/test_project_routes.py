@@ -241,6 +241,9 @@ def test_roleless_users_can_be_project_coordinator_and_member(api_data) -> None:
     coordinator_dashboard = client.get("/api/v1/dashboard/summary", headers=coordinator_headers)
     assert coordinator_dashboard.status_code == 200
     assert any(item["id"] == project_id for item in coordinator_dashboard.json()["projects"])
+    member_dashboard = client.get("/api/v1/dashboard/summary", headers=member_headers)
+    assert member_dashboard.status_code == 200
+    assert any(item["id"] == project_id for item in member_dashboard.json()["projects"])
 
     assert db.scalar(
         select(UserSystemRole).where(
