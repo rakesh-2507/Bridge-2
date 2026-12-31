@@ -1,17 +1,4 @@
-export type User = {
-  id: string;
-  full_name: string;
-  email: string;
-  is_active: boolean;
-  system_roles: string[];
-  permissions: string[];
-};
-
-export type Session = {
-  access_token: string;
-  expires_in: number;
-  user: User;
-};
+export type { Session, User } from "./features/auth/types";
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || "http://localhost:8000").replace(/\/$/, "");
 const API_PREFIX = "/api/v1";
