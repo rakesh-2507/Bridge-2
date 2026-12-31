@@ -215,6 +215,33 @@ def test_roleless_users_can_be_project_coordinator_and_member(api_data) -> None:
         },
     )
     assert assigned.status_code == 201, assigned.text
+
+    activated = client.post(f"/api/v1/projects/{project_id}/activate", headers=coordinator_headers)
+    assert activated.status_code == 200, activated.text
+
+    coordinator_projects = client.get("/api/v1/projects", headers=coordinator_headers)
+    assert coordinator_projects.status_code == 200
+    assert any(item["id"] == project_id for item in coordinator_projects.json())
+    coordinator_detail = client.get(f"/api/v1/projects/{project_id}", headers=coordinator_headers)
+    assert coordinator_detail.status_code == 200
+
+    member_login = client.post(
+        "/api/v1/auth/login",
+        json={"email": "roleless-member@example.test", "password": "Api-Test-Password-42"},
+    )
+    member_headers = {"Authorization": f"Bearer {member_login.json()['access_token']}"}
+    member_projects = client.get("/api/v1/projects", headers=member_headers)
+    assert member_projects.status_code == 200
+    assert any(item["id"] == project_id for item in member_projects.json())
+    member_detail = client.get(f"/api/v1/projects/{project_id}", headers=member_headers)
+    assert member_detail.status_code == 200
+    member_folders = client.get(f"/api/v1/projects/{project_id}/folders", headers=member_headers)
+    assert member_folders.status_code == 200
+
+    coordinator_dashboard = client.get("/api/v1/dashboard/summary", headers=coordinator_headers)
+    assert coordinator_dashboard.status_code == 200
+    assert any(item["id"] == project_id for item in coordinator_dashboard.json()["projects"])
+
     assert db.scalar(
         select(UserSystemRole).where(
             UserSystemRole.user_id == uuid.UUID(coordinator_created.json()["id"])
