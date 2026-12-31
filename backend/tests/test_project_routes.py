@@ -2840,6 +2840,12 @@ def test_membership_leave_and_rejoin_requests_preserve_membership_cycles(api_dat
     assert cycles[0].status == "LEFT"
     assert cycles[1].status == "ACTIVE"
     assert cycles[0].id != cycles[1].id
+    duplicate_rejoin = client.post(
+        f"/api/v1/projects/{project_id}/members/me/rejoin-requests",
+        headers=member_headers,
+        json={"reason": "I want to rejoin once more"},
+    )
+    assert duplicate_rejoin.status_code == 409
     assert db.scalar(select(ProjectMemberRequest).where(
         ProjectMemberRequest.id == uuid.UUID(rejoin.json()["id"])
     )).reviewed_at is not None
