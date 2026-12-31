@@ -5,14 +5,14 @@ from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from app.api.routes.auth import get_current_user
 from app.db.dependencies import get_db
 from app.models.identity import SystemRole, User, UserSystemRole
 from app.models.project import (
-    ProjectTemplate,
+    Project,\n    ProjectTemplate,
     TemplateFolder,
     TemplateFolderDependency,
     TemplateFolderRoleRequirement,
