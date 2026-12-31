@@ -49,3 +49,34 @@
 .template-delete-button{border-color:#f0c7c7!important;color:#b42318!important;background:#fffafa!important}
 .template-delete-button:hover:not(:disabled){border-color:#d92d20!important;background:#fff1f0!important}
 .template-delete-button:disabled{opacity:.55;cursor:not-allowed}
+
+
+/* Creation wizard: readable parent/child folder hierarchy */
+.templates-wizard-folder-tree,.templates-wizard-mapping-tree{display:grid;gap:8px;margin-top:4px}
+.templates-wizard-folder-node,.templates-wizard-map-card{position:relative;display:flex;align-items:center;gap:10px;min-width:0;padding:11px 13px;border:1px solid #eee9e5;border-radius:9px;background:#fff}
+.templates-wizard-folder-node.is-parent,.templates-wizard-map-card.is-parent{border-left:3px solid var(--orange);background:#fffaf6}
+.templates-wizard-folder-node.is-child,.templates-wizard-map-card.is-child{margin-left:calc(24px * var(--folder-depth,1));border-left:2px solid #e8c6ad;background:#fff}
+.templates-wizard-folder-icon,.templates-wizard-map-folder>span{width:18px;flex:0 0 18px;color:var(--orange-dark);font-size:13px;font-weight:800}
+.templates-wizard-folder-copy,.templates-wizard-map-folder>div{display:grid;gap:4px;min-width:0;flex:1}
+.templates-wizard-folder-copy strong,.templates-wizard-map-folder strong{font-size:10px;color:#38332f;overflow-wrap:anywhere}
+.templates-wizard-folder-copy small,.templates-wizard-map-folder small{font-size:8px;color:#999;line-height:1.4}
+.templates-wizard-folder-type{flex-shrink:0;padding:5px 8px;border-radius:6px;background:#f3f0ed;color:#777;font-size:8px;font-weight:750;white-space:nowrap}
+.templates-wizard-folder-node.is-parent .templates-wizard-folder-type{background:#fff0e5;color:#b85a1b}
+.templates-wizard-folder-children{font-size:8px;color:#999;white-space:nowrap}
+.templates-wizard-mapping-tree{gap:10px}
+.templates-wizard-map-card{display:grid;grid-template-columns:minmax(170px,.8fr) minmax(220px,1.2fr);align-items:start;gap:12px}
+.templates-wizard-map-folder{display:flex;align-items:center;gap:9px;min-width:0}
+.templates-wizard-map-controls{display:grid;gap:8px;min-width:0}
+.templates-wizard-map-controls select{height:34px;width:100%;min-width:0;padding:0 10px;border:1px solid var(--line);border-radius:7px;background:#fff;color:#555;font-size:10px}
+.templates-wizard-map-controls select:focus{outline:none;border-color:var(--orange);box-shadow:0 0 0 3px #f477211a}
+.templates-wizard-mapped-roles{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.templates-wizard-mapped-roles>span{display:inline-flex;align-items:center;gap:6px;padding:5px 8px;border-radius:6px;background:#eaf7ef;color:#23865c;font-size:9px;font-weight:700}
+.templates-wizard-mapped-roles>span small{font-size:8px;color:#568b70}
+.templates-wizard-mapped-roles>em{font-size:9px;color:#aaa;font-style:normal}
+@media(max-width:650px){
+  .templates-wizard-folder-node,.templates-wizard-map-card{align-items:flex-start;flex-wrap:wrap}
+  .templates-wizard-folder-node.is-child,.templates-wizard-map-card.is-child{margin-left:calc(12px * var(--folder-depth,1))}
+  .templates-wizard-folder-type{margin-left:28px}
+  .templates-wizard-map-card{grid-template-columns:1fr}
+  .templates-wizard-map-controls{width:100%}
+}
