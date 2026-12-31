@@ -305,7 +305,7 @@ def _coordinator_project(db: Session, project_id: uuid.UUID, user: User) -> Proj
         )
         .with_for_update()
     )
-    if project is None or not _has_role(db, user.id, "COORDINATOR"):
+    if project is None:
         raise HTTPException(status_code=404, detail="Project not found")
     return project
 
@@ -326,7 +326,7 @@ def _lifecycle_project(db: Session, project_id: uuid.UUID, user: User) -> Projec
             ProjectCoordinatorAssignment.is_active.is_(True),
         )
     )
-    if assignment is None or not _has_role(db, user.id, "COORDINATOR"):
+    if assignment is None:
         raise HTTPException(status_code=404, detail="Project not found")
     return project
 
@@ -511,7 +511,6 @@ def create_project(
     if (
         coordinator is None
         or not coordinator.is_active
-        or not _has_role(db, coordinator_id, "COORDINATOR")
     ):
         raise HTTPException(
             status_code=422,
@@ -566,30 +565,16 @@ def list_projects(
     if _has_role(db, user.id, "ADMIN"):
         projects = db.scalars(select(Project).order_by(Project.created_at.desc())).all()
     else:
-        visibility_filters = []
-        if _has_role(db, user.id, "COORDINATOR"):
-            visibility_filters.append(
-                Project.id.in_(
-                    select(ProjectCoordinatorAssignment.project_id).where(
-                        ProjectCoordinatorAssignment.coordinator_user_id == user.id,
-                        ProjectCoordinatorAssignment.is_active.is_(True),
-                    )
-                )
-            )
-        if _has_role(db, user.id, "PROJECT_MEMBER"):
-            visibility_filters.append(
-                Project.id.in_(
-                    select(ProjectMember.project_id)
-                    .join(UserSystemRole, UserSystemRole.user_id == ProjectMember.user_id)
-                    .join(SystemRole, SystemRole.id == UserSystemRole.role_id)
-                    .where(
-                        ProjectMember.user_id == user.id,
-                        SystemRole.code == "PROJECT_MEMBER",
-                    )
-                )
-            )
-        if not visibility_filters:
-            raise HTTPException(status_code=403, detail="Project access is not permitted")
+        visibility_filters = [
+            Project.id.in_(select(ProjectCoordinatorAssignment.project_id).where(
+                ProjectCoordinatorAssignment.coordinator_user_id == user.id,
+                ProjectCoordinatorAssignment.is_active.is_(True),
+            )),
+            Project.id.in_(select(ProjectMember.project_id).where(
+                ProjectMember.user_id == user.id,
+                ProjectMember.status == "ACTIVE",
+            )),
+        ]
         projects = db.scalars(
             select(Project).where(or_(*visibility_filters)).order_by(Project.created_at.desc())
         ).all()
@@ -607,17 +592,18 @@ def get_project(
         raise HTTPException(status_code=404, detail="Project not found")
     if _has_role(db, user.id, "ADMIN"):
         return _project_response(db, project)
-    coordinator_access = _has_role(db, user.id, "COORDINATOR") and db.scalar(
+    coordinator_access = db.scalar(
         select(ProjectCoordinatorAssignment.id).where(
             ProjectCoordinatorAssignment.project_id == project.id,
             ProjectCoordinatorAssignment.coordinator_user_id == user.id,
             ProjectCoordinatorAssignment.is_active.is_(True),
         )
     ) is not None
-    member_access = _has_role(db, user.id, "PROJECT_MEMBER") and db.scalar(
+    member_access = db.scalar(
         select(ProjectMember.id).where(
             ProjectMember.project_id == project.id,
             ProjectMember.user_id == user.id,
+            ProjectMember.status == "ACTIVE",
         )
     ) is not None
     if not coordinator_access and not member_access:
@@ -790,7 +776,7 @@ def _create_membership_request(
         ).order_by(ProjectMember.joined_at.desc(), ProjectMember.created_at.desc(), ProjectMember.id.desc()).limit(1).with_for_update())
         if member is None or member.status == "ACTIVE":
             raise HTTPException(status_code=409, detail="No previous inactive membership is available to rejoin")
-        if not user.is_active or not _has_role(db, user.id, "PROJECT_MEMBER"):
+        if not user.is_active:
             raise HTTPException(status_code=422, detail="Rejoining requires an active user with the PROJECT_MEMBER role")
     pending = db.scalar(select(ProjectMemberRequest.id).where(
         ProjectMemberRequest.project_member_id == member.id,
@@ -892,8 +878,6 @@ def get_my_project_membership(
     db: Session = Depends(get_db),
 ) -> ProjectMemberResponse:
     """Return the current user's latest membership cycle, including inactive history."""
-    if not _has_role(db, user.id, "PROJECT_MEMBER"):
-        raise HTTPException(status_code=404, detail="Project membership not found")
     member = db.scalar(
         select(ProjectMember)
         .where(
@@ -1031,8 +1015,6 @@ def decide_membership_request(
                     select(FolderAssignment)
                     .join(ProjectMember, ProjectMember.id == FolderAssignment.project_member_id)
                     .join(User, User.id == ProjectMember.user_id)
-                    .join(UserSystemRole, UserSystemRole.user_id == User.id)
-                    .join(SystemRole, SystemRole.id == UserSystemRole.role_id)
                     .where(
                         FolderAssignment.project_id == project.id,
                         FolderAssignment.project_folder_id == folder_uuid,
@@ -1041,7 +1023,6 @@ def decide_membership_request(
                         FolderAssignment.is_key_person.is_(False),
                         ProjectMember.status == "ACTIVE",
                         User.is_active.is_(True),
-                        SystemRole.code == "PROJECT_MEMBER",
                     ).with_for_update()
                 )
                 if replacement is None:
@@ -1086,7 +1067,7 @@ def decide_membership_request(
         if member.status == "ACTIVE":
             raise HTTPException(status_code=409, detail="User is already an active project member")
         target = db.scalar(select(User).where(User.id == member.user_id).with_for_update())
-        if target is None or not target.is_active or not _has_role(db, target.id, "PROJECT_MEMBER"):
+        if target is None or not target.is_active:
             raise HTTPException(status_code=409, detail="User is no longer eligible to rejoin this project")
         active_membership = db.scalar(select(ProjectMember.id).where(
             ProjectMember.project_id == project.id,
@@ -1145,11 +1126,8 @@ def search_project_member_candidates(
     )
     candidates = db.scalars(
         select(User)
-        .join(UserSystemRole, UserSystemRole.user_id == User.id)
-        .join(SystemRole, SystemRole.id == UserSystemRole.role_id)
         .where(
             User.is_active.is_(True),
-            SystemRole.code == "PROJECT_MEMBER",
             ~User.id.in_(active_member_ids),
             or_(
                 User.full_name.ilike(f"%{search_term}%"),
@@ -1207,7 +1185,6 @@ def add_project_member(
     if (
         target is None
         or not target.is_active
-        or not _has_role(db, target_user_id, "PROJECT_MEMBER")
     ):
         raise HTTPException(
             status_code=422,
@@ -1402,14 +1379,11 @@ def assign_project_work_role(
     member = db.scalar(
         select(ProjectMember)
         .join(User, User.id == ProjectMember.user_id)
-        .join(UserSystemRole, UserSystemRole.user_id == User.id)
-        .join(SystemRole, SystemRole.id == UserSystemRole.role_id)
         .where(
             ProjectMember.id == member_id,
             ProjectMember.project_id == project.id,
             ProjectMember.status == "ACTIVE",
             User.is_active.is_(True),
-            SystemRole.code == "PROJECT_MEMBER",
         )
     )
     role = db.get(TemplateWorkRole, role_id)
@@ -1638,8 +1612,6 @@ def revoke_folder_assignment(
             select(FolderAssignment)
             .join(ProjectMember, ProjectMember.id == FolderAssignment.project_member_id)
             .join(User, User.id == ProjectMember.user_id)
-            .join(UserSystemRole, UserSystemRole.user_id == User.id)
-            .join(SystemRole, SystemRole.id == UserSystemRole.role_id)
             .where(
                 FolderAssignment.project_id == project.id,
                 FolderAssignment.project_folder_id == folder.id,
@@ -1648,7 +1620,6 @@ def revoke_folder_assignment(
                 FolderAssignment.is_key_person.is_(False),
                 ProjectMember.status == "ACTIVE",
                 User.is_active.is_(True),
-                SystemRole.code == "PROJECT_MEMBER",
             )
             .with_for_update()
         )
@@ -1741,8 +1712,6 @@ def set_folder_key_person(
         select(FolderAssignment)
         .join(ProjectMember, ProjectMember.id == FolderAssignment.project_member_id)
         .join(User, User.id == ProjectMember.user_id)
-        .join(UserSystemRole, UserSystemRole.user_id == User.id)
-        .join(SystemRole, SystemRole.id == UserSystemRole.role_id)
         .where(
             FolderAssignment.project_id == project.id,
             FolderAssignment.project_folder_id == folder.id,
@@ -1750,7 +1719,6 @@ def set_folder_key_person(
             FolderAssignment.status == "ACTIVE",
             ProjectMember.status == "ACTIVE",
             User.is_active.is_(True),
-            SystemRole.code == "PROJECT_MEMBER",
         )
         .with_for_update()
     )
@@ -3277,7 +3245,7 @@ def download_document_version(
         raise HTTPException(status_code=404, detail="Document not found")
 
     is_admin = _has_role(db, user.id, "ADMIN")
-    is_coordinator = _has_role(db, user.id, "COORDINATOR") and db.scalar(
+    is_coordinator = db.scalar(
         select(ProjectCoordinatorAssignment.id).where(
             ProjectCoordinatorAssignment.project_id == project_id,
             ProjectCoordinatorAssignment.coordinator_user_id == user.id,
