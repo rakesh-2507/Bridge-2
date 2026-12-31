@@ -1990,8 +1990,6 @@ def delete_draft_project(
         select(Document.id).where(Document.project_id == project.id).limit(1)
     ) is not None
     has_work_history = any((
-        db.scalar(select(FolderAssignment.id).where(FolderAssignment.project_id == project.id).limit(1)) is not None,
-        db.scalar(select(ProjectRoleAssignment.id).where(ProjectRoleAssignment.project_id == project.id).limit(1)) is not None,
         db.scalar(select(FolderProgressAudit.id).where(FolderProgressAudit.project_id == project.id).limit(1)) is not None,
         db.scalar(select(FolderSchedule.id).where(FolderSchedule.project_id == project.id, or_(FolderSchedule.progress_percentage > 0, FolderSchedule.progress_updated_at.is_not(None))).limit(1)) is not None,
         db.scalar(select(FolderDelayRequest.id).where(FolderDelayRequest.project_id == project.id).limit(1)) is not None,
@@ -2012,6 +2010,17 @@ def delete_draft_project(
         )
 
     try:
+        # Remove setup assignments: these are configuration, not delivery history.
+        for assignment in db.scalars(
+            select(FolderAssignment).where(FolderAssignment.project_id == project.id)
+        ).all():
+            db.delete(assignment)
+        for assignment in db.scalars(
+            select(ProjectRoleAssignment).where(ProjectRoleAssignment.project_id == project.id)
+        ).all():
+            db.delete(assignment)
+        db.flush()
+
         # Remove setup-only scheduling records before their referenced folders.
         for dependency in db.scalars(
             select(ScheduleDependency).where(ScheduleDependency.project_id == project.id)
