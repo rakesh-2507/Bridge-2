@@ -13,12 +13,13 @@ export default function MembershipRequestReview({ request, folders, members, bus
   const requiredFolders = request.request_type === "LEAVE" ? folders.filter(folder =>
     folder.assignments.some(item => item.project_member_id === request.project_member_id && item.is_key_person)
   ) : [];
+  const requestedMember = members.find(member => member.user_id === request.user_id);
   const replacementsReady = requiredFolders.every(folder => Boolean(replacements[folder.id]));
   return (
     <div className="membership-request-row">
       <div className="membership-request-info">
         <strong>{request.request_type} request</strong>
-        <small>User ID: {request.user_id}</small>
+        <small>{requestedMember ? `${requestedMember.full_name} · ${requestedMember.email}` : `User ID: ${request.user_id}`}</small>
         <p>{request.reason}</p>
         <time>{new Date(request.created_at).toLocaleString()}</time>
         {requiredFolders.length > 0 && <div className="membership-replacements">
@@ -29,7 +30,7 @@ export default function MembershipRequestReview({ request, folders, members, bus
               <option value="">Choose active assignee</option>
               {folder.assignments.filter(item => item.project_member_id !== request.project_member_id && !item.is_key_person).map(item => {
                 const member = members.find(candidate => candidate.id === item.project_member_id);
-                return <option key={item.id} value={item.project_member_id}>{member?.user_id ?? item.project_member_id}</option>;
+                return <option key={item.id} value={item.project_member_id}>{member?.full_name ?? item.project_member_id}</option>;
               })}
             </select>
           </label>)}
