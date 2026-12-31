@@ -241,6 +241,37 @@ class ProjectCancellation(BaseModel):
         return normalized
 
 
+class FolderReopenSelection(BaseModel):
+    project_folder_id: UUID
+    planned_start_date: date
+    planned_end_date: date
+    progress_action: str = Field(pattern="^(RESET|PRESERVE)$")
+
+
+class ProjectReopen(BaseModel):
+    reason: str = Field(min_length=5, max_length=1000)
+    folders: list[FolderReopenSelection] = Field(min_length=1, max_length=200)
+
+    @field_validator("reason")
+    @classmethod
+    def strip_reason(cls, value: str) -> str:
+        normalized = value.strip()
+        if len(normalized) < 5:
+            raise ValueError("Reopening reason must contain at least five characters")
+        return normalized
+
+    @field_validator("folders")
+    @classmethod
+    def validate_unique_folders(cls, value: list[FolderReopenSelection]) -> list[FolderReopenSelection]:
+        ids = [item.project_folder_id for item in value]
+        if len(ids) != len(set(ids)):
+            raise ValueError("A folder can only be selected once")
+        for item in value:
+            if item.planned_end_date < item.planned_start_date:
+                raise ValueError("Folder end date cannot be before its start date")
+        return value
+
+
 class FolderDelayRequestCreate(BaseModel):
     explanation: str = Field(min_length=5, max_length=4000)
 
