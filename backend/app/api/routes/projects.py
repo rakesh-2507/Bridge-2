@@ -1,6 +1,7 @@
 """Project creation, membership, work allocation, and activation endpoints."""
 
 import hashlib
+import logging
 import re
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -88,6 +89,7 @@ from app.services.storage import LocalFileStorage
 from app.services.upload_validation import UploadCandidate, UploadPolicy, validate_upload_batch
 
 router = APIRouter(prefix="/projects", tags=["projects"])
+logger = logging.getLogger(__name__)
 
 def _folder_has_deleted_ancestor(
     db: Session, project_id: uuid.UUID, folder_id: uuid.UUID
@@ -2065,6 +2067,9 @@ def delete_draft_project(
         db.delete(project)
         db.commit()
     except SQLAlchemyError:
+        # Keep the API response generic, but log the database constraint/table
+        # details so an unexpected relationship can be identified safely.
+        logger.exception("Failed to delete draft project %s", project.id)
         db.rollback()
         raise HTTPException(
             status_code=409,
