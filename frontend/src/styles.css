@@ -46,3 +46,24 @@
 .membership-request-actions button{height:30px}
 .membership-request-actions .reject-button{background:#fff0ef;color:#b64e48}
 @media(max-width:600px){.add-member-form{flex-direction:column}.add-member-form button{height:36px}.membership-request-row{flex-direction:column}.membership-request-actions{width:100%}.membership-request-actions button{flex:1}}
+
+
+.folder-entry{border-top:1px solid #f3efec}
+.folder-entry>.folder-row{border-top:0}
+.folder-assignment-manager{padding:0 12px 12px 42px;display:grid;gap:8px;background:#fffdfb}
+.folder-assignment-list{display:grid;gap:6px}
+.folder-assignment-item{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-height:28px}
+.folder-assignment-user{font-size:9px;color:#666;overflow-wrap:anywhere}
+.key-person-tag,.assignment-tag{font-size:8px;font-weight:750;padding:4px 7px;border-radius:10px;white-space:nowrap}
+.key-person-tag{background:#fff0e5;color:#b85a1b}
+.assignment-tag{background:#f4f2f0;color:#777}
+.folder-assignment-item select,.folder-add-assignment select{height:27px;max-width:190px;min-width:130px;border:1px solid var(--line);border-radius:6px;background:#fff;padding:0 7px;color:#555;font-size:9px}
+.folder-action-link{border:0;background:transparent;color:var(--orange-dark);font-size:9px;font-weight:750;cursor:pointer;padding:4px}
+.folder-action-link.danger{color:#b64e48}
+.folder-action-link:disabled{opacity:.45;cursor:not-allowed}
+.folder-add-assignment{display:flex;gap:7px;align-items:center}
+.folder-add-assignment button{height:27px;padding:0 10px;border:0;border-radius:6px;background:var(--orange);color:#fff;font-size:9px;font-weight:750;cursor:pointer}
+.folder-add-assignment button:disabled{opacity:.55;cursor:wait}
+.folder-assignment-empty,.key-person-warning{font-size:9px;color:#a87943}
+.folder-assignment-error{font-size:9px;color:#b64e48;line-height:1.4}
+@media(max-width:600px){.folder-assignment-manager{padding-left:12px}.folder-assignment-item{align-items:flex-start}.folder-assignment-item select{max-width:100%}.folder-add-assignment select{flex:1;min-width:0}}
