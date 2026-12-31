@@ -44,9 +44,13 @@ export default function ProjectScheduleManager({ token, projectId, disabled = fa
   function updateFolder(folderId: string, field: "duration_days" | "planned_start_date", value: string) {
     setSchedule(current => current ? {
       ...current,
-      folders: current.folders.map(folder => folder.project_folder_id === folderId
-        ? { ...folder, [field]: field === "duration_days" ? Math.max(1, Number(value) || 1) : value, is_scheduled: false, planned_end_date: null }
-        : folder),
+      folders: current.folders.map(folder => {
+        if (folder.project_folder_id !== folderId) return folder;
+        if (field === "duration_days") {
+          return { ...folder, duration_days: Math.max(1, Number(value) || 1), is_scheduled: false, planned_end_date: null };
+        }
+        return { ...folder, planned_start_date: value, is_scheduled: false, planned_end_date: null };
+      }),
       calculated_end_date: null,
     } : current);
   }
