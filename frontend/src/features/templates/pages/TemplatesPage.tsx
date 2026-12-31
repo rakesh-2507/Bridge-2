@@ -206,6 +206,31 @@ export default function TemplatesPage({ token, creationOnly = false }: { token: 
     );
   }
 
+  async function handleAddRequirement(folder: TemplateFolder) {
+    if (!selectedTemplate || !version) return;
+    const roleId = requirementRoles[folder.id];
+    if (!roleId) {
+      setError("Select a work role before mapping it to this folder.");
+      return;
+    }
+    if (folder.required_roles.some(item => item.work_role_id === roleId)) {
+      setError("This work role is already mapped to the selected folder.");
+      return;
+    }
+    await runAction(
+      () => addTemplateRoleRequirement(
+        token,
+        selectedTemplate.id,
+        version.id,
+        folder.id,
+        roleId,
+        requirementRequired[folder.id] ?? true,
+      ),
+      `${version.work_roles.find(role => role.id === roleId)?.name ?? "Work role"} mapped to ${folder.name}.`,
+    );
+    setRequirementRoles(current => ({ ...current, [folder.id]: "" }));
+  }
+
   async function handleFinishTemplate() {
     if (!selectedTemplate || !version) return;
     if (!version.folders.length) {
@@ -250,7 +275,7 @@ export default function TemplatesPage({ token, creationOnly = false }: { token: 
       {notice && <div className="templates-notice">{notice}</div>}
       {showCreate && <section className="dashboard-panel templates-create-form templates-wizard">
         <div className="templates-wizard-progress">
-          {[["1", "Template details"], ["2", "Folders"], ["3", "Work roles"]].map(([number, label], index) => <div key={number} className={wizardStep === index + 1 ? "templates-wizard-step active" : wizardStep > index + 1 ? "templates-wizard-step complete" : "templates-wizard-step"}><span>{number}</span><strong>{label}</strong></div>)}
+          {[[ "1", "Template details" ], [ "2", "Folders" ], [ "3", "Work roles" ]].map(([number, label], index) => <div key={number} className={wizardStep === index + 1 ? "templates-wizard-step active" : wizardStep > index + 1 ? "templates-wizard-step complete" : "templates-wizard-step"}><span>{number}</span><strong>{label}</strong></div>)}
         </div>
         {wizardStep === 1 && <form onSubmit={handleCreateTemplate}>
           <div className="templates-inline-fields"><label>Template name<input required minLength={2} maxLength={180} value={templateName} onChange={event => setTemplateName(event.target.value)} placeholder="e.g. Website Delivery" /></label><label>Description<input maxLength={5000} value={templateDescription} onChange={event => setTemplateDescription(event.target.value)} placeholder="What projects use this template?" /></label><button className="primary-button" type="submit" disabled={busy}>{busy ? "Creating…" : "Continue to folders"}</button></div>
@@ -279,7 +304,7 @@ export default function TemplatesPage({ token, creationOnly = false }: { token: 
             <form className="templates-role-form" onSubmit={handleAddRole}><input required value={workRoleName} onChange={event => setWorkRoleName(event.target.value)} placeholder="Work role name" maxLength={120} /><input value={workRoleDescription} onChange={event => setWorkRoleDescription(event.target.value)} placeholder="Description (optional)" maxLength={5000} /><button type="submit" disabled={busy}>Add role</button></form>
             <div className="templates-wizard-role-list">{version.work_roles.map(role => <span key={role.id}>{role.name}</span>)}</div>
             <div className="templates-wizard-mapping-tree">
-              {folderTree.map(({ folder, depth, hasChildren }) => <article key={folder.id} className={`templates-wizard-map-card ${depth ? "is-child" : "is-parent"}`} style={{ "--folder-depth": depth } as React.CSSProperties}>
+              {folderTree.map(({ folder, depth, hasChildren }) => <article key={folder.id} className={`templates-wizard-map-card ${depth ? "is-child" : "is-parent"}`} style={{ "--folder-depth": depth } as CSSProperties}>
                 <div className="templates-wizard-map-folder"><span>{depth ? "↳" : "▰"}</span><div><strong>{folder.name}</strong><small>{depth ? "Subfolder" : "Parent folder"}{hasChildren ? " · Contains subfolders" : ""}</small></div></div>
                 <div className="templates-wizard-map-controls">
                   <select value="" disabled={busy || folder.required_roles.length >= version.work_roles.length} onChange={event => void handleSelectRole(folder, event.target.value)}>
