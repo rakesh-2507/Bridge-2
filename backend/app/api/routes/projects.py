@@ -67,9 +67,9 @@ from app.schemas.project import (
     ProjectMemberResponse,
     ProjectReopen,
     ProjectResponse,
-    ProjectUserSearchResult,
     ProjectRoleAssignmentCreate,
     ProjectRoleAssignmentResponse,
+    ProjectUserSearchResult,
 )
 from app.services.notifications import create_notification
 from app.services.project_progress import (
