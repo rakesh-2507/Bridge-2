@@ -42,3 +42,5 @@
 @media(max-width:650px){.template-library-grid{grid-template-columns:1fr}.template-view-heading{flex-direction:column}.template-view-actions{align-items:stretch}.template-version-summary{flex-basis:100%}.template-tree-row{align-items:flex-start;flex-wrap:wrap;padding-left:12px}.template-tree-row.is-child{margin-left:12px}.template-tree-kind{margin-left:27px}.template-tree-count{margin-left:0}}
 
 .creation-only .templates-workspace{display:none}
+
+.template-tree-row.is-child{margin-left:calc(18px * var(--folder-depth,1))}
