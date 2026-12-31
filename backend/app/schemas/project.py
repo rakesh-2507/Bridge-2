@@ -63,6 +63,49 @@ class ProjectMemberRemove(BaseModel):
         return normalized
 
 
+class ProjectMemberRequestCreate(BaseModel):
+    reason: str = Field(min_length=5, max_length=1000)
+
+    @field_validator("reason")
+    @classmethod
+    def strip_reason(cls, value: str) -> str:
+        normalized = value.strip()
+        if len(normalized) < 5:
+            raise ValueError("Request reason must contain at least five characters")
+        return normalized
+
+
+class ProjectMemberRequestDecision(BaseModel):
+    decision: str = Field(pattern="^(APPROVE|REJECT)$")
+    review_note: str | None = Field(default=None, min_length=3, max_length=1000)
+    key_person_replacements: dict[str, str] = Field(default_factory=dict)
+
+    @field_validator("review_note")
+    @classmethod
+    def strip_review_note(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        normalized = value.strip()
+        if len(normalized) < 3:
+            raise ValueError("Review note must contain at least three characters")
+        return normalized
+
+
+class ProjectMemberRequestResponse(BaseModel):
+    id: str
+    project_id: str
+    project_member_id: str
+    user_id: str
+    request_type: str
+    reason: str
+    status: str
+    reviewed_by: str | None = None
+    review_note: str | None = None
+    created_at: datetime
+    reviewed_at: datetime | None = None
+    withdrawn_at: datetime | None = None
+
+
 class ProjectRoleAssignmentCreate(BaseModel):
     project_member_id: str
     template_work_role_id: str
