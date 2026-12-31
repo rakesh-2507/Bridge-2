@@ -2650,6 +2650,12 @@ def test_project_reopen_supports_reset_and_preserve_progress(api_data) -> None:
     )
     assert created.status_code == 201, created.text
     project_id = uuid.UUID(created.json()["id"])
+    added_member = client.post(
+        f"/api/v1/projects/{project_id}/members",
+        headers=coordinator_headers,
+        json={"user_id": str(data["member"].id)},
+    )
+    assert added_member.status_code == 201, added_member.text
     cancelled = client.post(
         f"/api/v1/projects/{project_id}/cancel",
         headers=coordinator_headers,
