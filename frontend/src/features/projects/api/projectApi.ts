@@ -1,5 +1,5 @@
 import { apiBaseUrl } from "../../../api";
-import type { Project, ProjectFolder, ProjectDocument, ProjectMember, MembershipRequest, FolderAssignment } from "../types";
+import type { Project, ProjectFolder, ProjectDocument, ProjectMember, MembershipRequest, FolderAssignment, FolderAssignmentHistoryItem } from "../types";
 
 const API_PREFIX = "/api/v1";
 
@@ -62,6 +62,14 @@ export function addFolderAssignment(token: string, projectId: string, folderId: 
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ project_member_id: projectMemberId }),
   });
+}
+
+export function getFolderAssignmentHistory(
+  token: string,
+  projectId: string,
+  folderId: string,
+): Promise<FolderAssignmentHistoryItem[]> {
+  return projectRequest(token, projectId, `/folders/${folderId}/assignments/history`);
 }
 
 export function setFolderKeyPerson(token: string, projectId: string, folderId: string, projectMemberId: string): Promise<FolderAssignment> {
