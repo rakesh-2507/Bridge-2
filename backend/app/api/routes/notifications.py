@@ -4,10 +4,11 @@ import uuid
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import func, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
 from app.api.routes.auth import get_current_user
+from app.core.config import settings
 from app.db.dependencies import get_db
 from app.models.identity import User
 from app.models.notifications import Notification
@@ -31,6 +32,56 @@ def _payload(item: Notification) -> dict[str, object]:
         "read_at": item.read_at.isoformat() if item.read_at else None,
         "created_at": item.created_at.isoformat(),
     }
+
+
+@router.post("/dev-seed")
+def seed_development_notifications(
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, int]:
+    """Replace this user's development-only sample notifications."""
+    if settings.app_env.lower() not in {"development", "dev", "test"}:
+        raise HTTPException(status_code=404, detail="Not found")
+
+    seed_prefix = f"dev-seed:{user.id}:"
+    db.execute(
+        delete(Notification).where(
+            Notification.recipient_user_id == user.id,
+            Notification.deduplication_key.like(f"{seed_prefix}%"),
+        )
+    )
+
+    samples = [
+        (
+            "PROJECT_ASSIGNED",
+            "Project assignment",
+            "You have been added to the Bridge 2.0 sample project.",
+        ),
+        (
+            "FOLDER_ASSIGNED",
+            "Folder assignment",
+            "You have been assigned to review the sample project folder.",
+        ),
+        (
+            "PROJECT_UPDATED",
+            "Project update",
+            "The sample project details have been updated.",
+        ),
+    ]
+    for index, (event_type, title, message) in enumerate(samples, start=1):
+        db.add(
+            Notification(
+                recipient_user_id=user.id,
+                event_type=event_type,
+                title=title,
+                message=message,
+                deduplication_key=f"{seed_prefix}{index}",
+                is_read=False,
+            )
+        )
+
+    db.commit()
+    return {"created_count": len(samples)}
 
 
 @router.get("")
