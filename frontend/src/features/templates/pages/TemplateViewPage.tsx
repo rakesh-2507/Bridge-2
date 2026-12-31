@@ -101,10 +101,8 @@ export default function TemplateViewPage({ token }: { token: string }) {
       {version && <div className="template-view-grid">
         <section className="dashboard-panel template-view-folders">
           <div className="dashboard-panel-heading"><div><h2>Folder hierarchy</h2><p>{version.folders.length} folders · {version.work_roles.length} work roles</p></div></div>
-          {version.folders.length ? <div className="template-folder-tree">
-            {version.folders.map(folder => {
-              const depth = depths.get(folder.id) ?? 0;
-              const hasChildren = version.folders.some(item => item.parent_folder_id === folder.id);
+          {folders.length ? <div className="template-folder-tree">
+            {folders.map(({ folder, depth, hasChildren }) => {
               return <article key={folder.id} className={"template-tree-row template-tree-card " + (depth ? "is-child" : "is-parent")} style={{ "--folder-depth": depth } as React.CSSProperties}>
                 <span className="template-tree-branch">{depth ? "↳" : "▰"}</span>
                 <div className="template-tree-details"><strong>{folder.name}</strong><small>{folder.description || (depth ? "Subfolder" : "Top-level folder")}</small></div>
