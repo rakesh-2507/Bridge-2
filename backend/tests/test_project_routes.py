@@ -128,11 +128,18 @@ def test_admin_creates_project_from_published_template(api_data) -> None:
             "template_version_id": str(data["template_version"].id),
             "start_date": "2027-01-01",
             "coordinator_user_id": str(data["coordinator"].id),
+            "initial_member_user_ids": [str(data["member"].id)],
         },
     )
     assert response.status_code == 201, response.text
     result = response.json()
     assert result["status"] == "DRAFT"
+    initial_member = db.scalar(select(ProjectMember).where(
+        ProjectMember.project_id == uuid.UUID(result["id"]),
+        ProjectMember.user_id == data["member"].id,
+        ProjectMember.status == "ACTIVE",
+    ))
+    assert initial_member is not None
     assert result["calculated_end_date"] == "2027-01-05"
     assert db.scalar(select(ProjectFolder).where(ProjectFolder.project_id == uuid.UUID(result["id"]))) is not None
     coordinator_notice = db.scalar(
