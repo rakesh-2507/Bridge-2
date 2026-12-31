@@ -333,10 +333,15 @@ export function decideMembershipRequest(
   requestId: string,
   decision: "APPROVE" | "REJECT",
   reviewNote?: string,
+  keyPersonReplacements?: Record<string, string>,
 ): Promise<MembershipRequest> {
   return projectRequest(token, projectId, `/membership-requests/${requestId}/decision`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ decision, ...(reviewNote ? { review_note: reviewNote } : {}) }),
+    body: JSON.stringify({
+      decision,
+      ...(reviewNote ? { review_note: reviewNote } : {}),
+      ...(keyPersonReplacements ? { key_person_replacements: keyPersonReplacements } : {}),
+    }),
   });
 }
