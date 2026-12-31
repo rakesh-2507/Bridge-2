@@ -2853,11 +2853,14 @@ def test_membership_leave_and_rejoin_requests_preserve_membership_cycles(api_dat
     cycles = db.scalars(select(ProjectMember).where(
         ProjectMember.project_id == uuid.UUID(project_id),
         ProjectMember.user_id == data["member"].id,
-    ).order_by(ProjectMember.joined_at, ProjectMember.created_at)).all()
+    )).all()
     assert len(cycles) == 2
-    assert cycles[0].status == "LEFT"
-    assert cycles[1].status == "ACTIVE"
-    assert cycles[0].id != cycles[1].id
+    old_cycle = next(item for item in cycles if item.id == uuid.UUID(original_member_id))
+    new_cycle = next(item for item in cycles if item.id != uuid.UUID(original_member_id))
+    assert old_cycle.status == "LEFT"
+    assert old_cycle.left_at is not None
+    assert new_cycle.status == "ACTIVE"
+    assert new_cycle.id != old_cycle.id
     duplicate_rejoin = client.post(
         f"/api/v1/projects/{project_id}/members/me/rejoin-requests",
         headers=member_headers,
