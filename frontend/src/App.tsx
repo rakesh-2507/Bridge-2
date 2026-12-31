@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { NavLink, Route, Routes } from "react-router-dom";
 import { getDashboardSummary, getNotifications, getUnreadNotificationCount, markNotificationRead, markAllNotificationsRead, login, logout, refreshSession, type DashboardSummary, type NotificationItem, type User } from "./api";
-import { getProjects, type Project } from "./features/projects/api/projectApi";
+import { getProjects } from "./features/projects/api/projectApi";
+import type { Project } from "./features/projects/types";
 import PageContext from "./shared/components/PageContext";
 import ProjectsPage from "./features/projects/pages/ProjectsPage";
 import ProjectViewPage from "./features/projects/pages/ProjectViewPage";
