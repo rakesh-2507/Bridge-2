@@ -3063,3 +3063,74 @@ def test_coordinator_reads_folder_assignment_history_and_members_cannot(api_data
         headers={"Authorization": f"Bearer {member_token}"},
     )
     assert denied.status_code == 404
+
+
+
+def test_coordinator_searches_only_eligible_unassigned_project_members(api_data) -> None:
+    client, db, data = api_data
+    from app.core.security import hash_password
+
+    for key in ("admin", "coordinator"):
+        data[key].password_hash = hash_password("Api-Test-Password-42")
+    db.commit()
+
+    admin_token = client.post(
+        "/api/v1/auth/login",
+        json={"email": data["admin"].email, "password": "Api-Test-Password-42"},
+    ).json()["access_token"]
+    coordinator_token = client.post(
+        "/api/v1/auth/login",
+        json={"email": data["coordinator"].email, "password": "Api-Test-Password-42"},
+    ).json()["access_token"]
+    admin_headers = {"Authorization": f"Bearer {admin_token}"}
+    coordinator_headers = {"Authorization": f"Bearer {coordinator_token}"}
+
+    created = client.post(
+        "/api/v1/projects",
+        headers=admin_headers,
+        json={
+            "project_code": "MEMBER-SEARCH",
+            "name": "Member Search Project",
+            "template_version_id": str(data["template_version"].id),
+            "start_date": "2027-01-01",
+            "coordinator_user_id": str(data["coordinator"].id),
+        },
+    )
+    assert created.status_code == 201, created.text
+    project_id = created.json()["id"]
+
+    added = client.post(
+        f"/api/v1/projects/{project_id}/members",
+        headers=coordinator_headers,
+        json={"user_id": str(data["member"].id)},
+    )
+    assert added.status_code == 201, added.text
+    assert added.json()["full_name"] == "Member"
+    assert added.json()["email"] == "api-member@example.test"
+
+    response = client.get(
+        f"/api/v1/projects/{project_id}/members/search",
+        params={"q": "member"},
+        headers=coordinator_headers,
+    )
+    assert response.status_code == 200, response.text
+    assert response.json() == [{
+        "id": str(data["member2"].id),
+        "full_name": "Member Two",
+        "email": "api-member2@example.test",
+    }]
+
+    short_query = client.get(
+        f"/api/v1/projects/{project_id}/members/search",
+        params={"q": "m"},
+        headers=coordinator_headers,
+    )
+    assert short_query.status_code == 200
+    assert short_query.json() == []
+
+    forbidden = client.get(
+        f"/api/v1/projects/{project_id}/members/search",
+        params={"q": "member"},
+        headers=admin_headers,
+    )
+    assert forbidden.status_code == 404
