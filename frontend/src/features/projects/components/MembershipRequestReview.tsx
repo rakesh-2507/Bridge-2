@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { ProjectFolder, ProjectMember, MembershipRequest } from "../types";
 
-export function MembershipRequestReview({ request, folders, members, busy, onDecision }: {
+export default function MembershipRequestReview({ request, folders, members, busy, onDecision }: {
   request: MembershipRequest;
   folders: ProjectFolder[];
   members: ProjectMember[];
