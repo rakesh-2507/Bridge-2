@@ -136,7 +136,7 @@ def test_template_instantiation_copies_only_folder_hierarchy(
     by_template = {item.template_folder_id: item for item in folders}
     root = by_template[setup_data["root_template"].id]
     child = by_template[setup_data["child_template"].id]
-    sibling = by_template[setup_data["sibling_template"].id]
+    assert setup_data["sibling_template"].id in by_template
     assert child.parent_folder_id == root.id
     schedules = db.scalars(
         select(FolderSchedule).where(FolderSchedule.project_id == project.id)
