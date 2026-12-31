@@ -1184,12 +1184,20 @@ def assign_member_to_folder(
                 project_id=project.id, reference_type="folder", reference_id=folder.id,
             )
         elif folder.folder_source == "TEMPLATE":
-            _notify_project_coordinator(
-                db, project.id, event_id=assignment.id,
-                event_type="KEY_PERSON_PENDING", title="Key Person selection needed",
-                message=f'Choose a Key Person for "{folder.name}".',
-                reference_type="folder", reference_id=folder.id,
+            current_key_person = db.scalar(
+                select(FolderAssignment.id).where(
+                    FolderAssignment.project_folder_id == folder.id,
+                    FolderAssignment.status == "ACTIVE",
+                    FolderAssignment.is_key_person.is_(True),
+                )
             )
+            if current_key_person is None:
+                _notify_project_coordinator(
+                    db, project.id, event_id=assignment.id,
+                    event_type="KEY_PERSON_PENDING", title="Key Person selection needed",
+                    message=f'Choose a Key Person for "{folder.name}".',
+                    reference_type="folder", reference_id=folder.id,
+                )
     try:
         db.commit()
     except IntegrityError:
