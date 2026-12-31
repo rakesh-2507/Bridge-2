@@ -65,6 +65,7 @@ from app.schemas.project import (
     ProjectMemberRequestDecision,
     ProjectMemberRequestResponse,
     ProjectMemberResponse,
+    ProjectUserSearchResult,
     ProjectReopen,
     ProjectResponse,
     ProjectRoleAssignmentCreate,
@@ -469,11 +470,14 @@ def _project_response(db: Session, project: Project) -> ProjectResponse:
     )
 
 
-def _member_response(member: ProjectMember) -> ProjectMemberResponse:
+def _member_response(member: ProjectMember, db: Session) -> ProjectMemberResponse:
+    member_user = db.get(User, member.user_id)
     return ProjectMemberResponse(
         id=str(member.id),
         project_id=str(member.project_id),
         user_id=str(member.user_id),
+        full_name=member_user.full_name if member_user else "Unknown user",
+        email=member_user.email if member_user else "",
         status=member.status,
         removal_reason=member.removal_reason,
     )
@@ -1091,6 +1095,53 @@ def decide_membership_request(
     return _member_request_response(request, member)
 
 
+@router.get(
+    "/{project_id}/members/search",
+    response_model=list[ProjectUserSearchResult],
+)
+def search_project_member_candidates(
+    project_id: uuid.UUID,
+    q: str = "",
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[ProjectUserSearchResult]:
+    """Search active organization users eligible to join this Coordinator's project."""
+    project = _coordinator_project(db, project_id, user)
+    search_term = q.strip()
+    if len(search_term) < 2:
+        return []
+
+    active_member_ids = select(ProjectMember.user_id).where(
+        ProjectMember.project_id == project.id,
+        ProjectMember.status == "ACTIVE",
+    )
+    candidates = db.scalars(
+        select(User)
+        .join(UserSystemRole, UserSystemRole.user_id == User.id)
+        .join(SystemRole, SystemRole.id == UserSystemRole.role_id)
+        .where(
+            User.is_active.is_(True),
+            SystemRole.code == "PROJECT_MEMBER",
+            ~User.id.in_(active_member_ids),
+            or_(
+                User.full_name.ilike(f"%{search_term}%"),
+                User.email.ilike(f"%{search_term}%"),
+            ),
+        )
+        .distinct()
+        .order_by(User.full_name, User.email)
+        .limit(20)
+    ).all()
+    return [
+        ProjectUserSearchResult(
+            id=str(candidate.id),
+            full_name=candidate.full_name,
+            email=candidate.email,
+        )
+        for candidate in candidates
+    ]
+
+
 @router.get("/{project_id}/members", response_model=list[ProjectMemberResponse])
 def list_project_members(
     project_id: uuid.UUID,
@@ -1103,7 +1154,7 @@ def list_project_members(
         .where(ProjectMember.project_id == project.id, ProjectMember.status == "ACTIVE")
         .order_by(ProjectMember.joined_at, ProjectMember.id)
     ).all()
-    return [_member_response(member) for member in members]
+    return [_member_response(member, db) for member in members]
 
 @router.post(
     "/{project_id}/members",
@@ -1162,7 +1213,7 @@ def add_project_member(
         db.rollback()
         raise HTTPException(status_code=409, detail="Membership already exists") from None
     db.refresh(member)
-    return _member_response(member)
+    return _member_response(member, db)
 
 
 @router.get(
@@ -1180,7 +1231,7 @@ def list_project_member_history(
         .where(ProjectMember.project_id == project.id)
         .order_by(ProjectMember.joined_at, ProjectMember.id)
     ).all()
-    return [_member_response(member) for member in members]
+    return [_member_response(member, db) for member in members]
 
 
 @router.post(
@@ -1298,7 +1349,7 @@ def remove_project_member(
             detail="Membership removal conflicts with a concurrent assignment change",
         ) from None
     db.refresh(member)
-    return _member_response(member)
+    return _member_response(member, db)
 
 
 @router.post(
