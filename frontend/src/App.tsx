@@ -128,7 +128,8 @@ function ProjectDetailPage({ token, projects, projectsLoading }: { token: string
   const totalDocuments = documents.length;
   const activeAssignments = folders.reduce((total, folder) => total + folder.assignments.length, 0);
 
-  if (!project && projectsLoading) return <section className="page"><PageContext title="Project workspace" /><div className="loading-state">Loading project details…</div></section>;\n  if (!project) return <section className="page"><PageContext title="Project workspace" /><div className="error-banner">This project is not available in your current project list. <Link to="/projects">Return to Projects</Link></div></section>;
+  if (!project && projectsLoading) return <section className="page"><PageContext title="Project workspace" /><div className="loading-state">Loading project details…</div></section>;
+  if (!project) return <section className="page"><PageContext title="Project workspace" /><div className="error-banner">This project is not available in your current project list. <Link to="/projects">Return to Projects</Link></div></section>;
 
   return <section className="page">
     <PageContext title="Projects" />
