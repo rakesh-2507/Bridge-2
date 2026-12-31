@@ -144,7 +144,7 @@ export default function UsersPage({ token }: { token: string }) {
             const roleSelection = isEditing ? editingRoles : user.system_roles;
             return <article className="users-row" key={user.id}>
               <div className="users-avatar">{user.full_name.trim().slice(0, 1).toUpperCase()}</div>
-              <div className="users-main"><strong>{user.full_name}</strong><small>{user.email}</small><div className="users-role-chips">{user.system_roles.map(role => <span key={role}>{role.replaceAll("_", " ")}</span>)}</div>
+              <div className="users-main"><strong>{user.full_name}</strong><small>{user.email}</small><div className="users-role-chips">{user.system_roles.map(role => <span key={role}>{role.replace(/_/g, " ")}</span>)}</div>
                 {isEditing && <div className="users-edit-roles">{roles.map(role => <label key={role.code}><input type="checkbox" checked={roleSelection.includes(role.code)} onChange={() => toggleRole(role.code, roleSelection, setEditingRoles)} />{role.name}</label>)}</div>}
               </div>
               <div className="users-row-actions">
