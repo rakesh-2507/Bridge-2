@@ -91,8 +91,6 @@ function OverviewPage({ user, summary, loading, error, onRetry }: { user: User; 
   const visibleOverdue = (summary?.overdue_work ?? []).filter(item => projectFilter === "ALL" || item.project_id === projectFilter);
   const visibleUpcoming = (summary?.upcoming_work ?? []).filter(item => projectFilter === "ALL" || item.project_id === projectFilter);
   const active = summary?.project_status_counts.ACTIVE ?? 0;
-  const onHold = summary?.project_status_counts.ON_HOLD ?? 0;
-  const completed = summary?.project_status_counts.COMPLETED ?? 0;
   const pending = (summary?.counts.pending_membership_requests ?? 0) + (summary?.counts.pending_delay_requests ?? 0);
   const pendingMembershipRequests = summary?.pending_membership_requests ?? [];
   const pendingDelayRequests = summary?.pending_delay_requests ?? [];
