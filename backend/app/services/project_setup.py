@@ -16,7 +16,6 @@ from app.models.project import (
     ProjectFolder,
     ProjectMember,
     ProjectRoleAssignment,
-    ScheduleDependency,
     TemplateFolder,
     TemplateFolderRoleRequirement,
     TemplateVersion,
