@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -29,7 +29,7 @@ class NotificationMaintenanceResult:
     purged_notifications: int
 
 
-def _event_id(event_type: str, reference_id: uuid.UUID, occurrence_date: object) -> uuid.UUID:
+def _event_id(event_type: str, reference_id: uuid.UUID, occurrence_date: date) -> uuid.UUID:
     """Return a stable event identity for one resource/date occurrence."""
     return uuid.uuid5(
         uuid.NAMESPACE_URL,
