@@ -18,12 +18,9 @@ from app.models.project import (
     ProjectRoleAssignment,
     ScheduleDependency,
     TemplateFolder,
-    TemplateFolderDependency,
     TemplateFolderRoleRequirement,
-    TemplateFolderSchedule,
     TemplateVersion,
 )
-from app.services.scheduling import calculate_fs_schedule
 
 
 def _active_project_member_ids(db: Session, project_id: uuid.UUID) -> set[uuid.UUID]:
@@ -46,9 +43,10 @@ class ProjectSetupError(ValueError):
 
 
 def instantiate_project_template(db: Session, project_id: uuid.UUID) -> Project:
-    """Copy a published template's folders and schedule into a draft project.
+    """Copy only the published template folder hierarchy into a draft project.
 
-    The caller owns the transaction. This function flushes but never commits.
+    Project-specific schedules and dependencies are configured later by its
+    Coordinator. The caller owns the transaction; this function never commits.
     """
     project = db.get(Project, project_id)
     if project is None:
@@ -74,37 +72,6 @@ def instantiate_project_template(db: Session, project_id: uuid.UUID) -> Project:
     if not template_folders:
         raise ProjectSetupError("Published template must contain at least one folder")
 
-    folder_ids = {folder.id for folder in template_folders}
-    schedules = db.scalars(
-        select(TemplateFolderSchedule).where(
-            TemplateFolderSchedule.template_version_id == version.id
-        )
-    ).all()
-    durations = {str(item.template_folder_id): item.duration_days for item in schedules}
-    if set(durations) != {str(folder_id) for folder_id in folder_ids}:
-        raise ProjectSetupError("Every template folder must have exactly one schedule duration")
-
-    template_dependencies = db.scalars(
-        select(TemplateFolderDependency).where(
-            TemplateFolderDependency.template_version_id == version.id
-        )
-    ).all()
-    dependencies = [
-        (str(item.predecessor_folder_id), str(item.successor_folder_id), item.lag_days)
-        for item in template_dependencies
-    ]
-    parent_by_folder = {
-        str(folder.id): str(folder.parent_folder_id)
-        for folder in template_folders
-        if folder.parent_folder_id is not None
-    }
-    try:
-        calculated = calculate_fs_schedule(
-            project.start_date, durations, dependencies, parent_by_folder
-        )
-    except ValueError as exc:
-        raise ProjectSetupError(str(exc)) from exc
-
     project_folder_ids = {folder.id: uuid.uuid4() for folder in template_folders}
     for folder in template_folders:
         db.add(
@@ -124,35 +91,10 @@ def instantiate_project_template(db: Session, project_id: uuid.UUID) -> Project:
                 sort_order=folder.sort_order,
             )
         )
-    db.flush()
 
-    for template_folder_id, project_folder_id in project_folder_ids.items():
-        start, end = calculated[str(template_folder_id)]
-        duration = durations[str(template_folder_id)]
-        db.add(
-            FolderSchedule(
-                project_id=project.id,
-                project_folder_id=project_folder_id,
-                folder_source="TEMPLATE",
-                planned_start_date=start,
-                planned_end_date=end,
-                duration_days=duration,
-                baseline_duration_days=None,
-            )
-        )
-
-    for dependency in template_dependencies:
-        db.add(
-            ScheduleDependency(
-                project_id=project.id,
-                predecessor_folder_id=project_folder_ids[dependency.predecessor_folder_id],
-                successor_folder_id=project_folder_ids[dependency.successor_folder_id],
-                dependency_type="FS",
-                lag_days=dependency.lag_days,
-            )
-        )
-
-    project.calculated_end_date = max(end for _, end in calculated.values())
+    # Schedules and dependencies intentionally do not come from templates.
+    # The Coordinator configures them for this specific project.
+    project.calculated_end_date = None
     db.flush()
     return project
 
