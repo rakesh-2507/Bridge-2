@@ -1702,15 +1702,17 @@ def reopen_project(
         select(ScheduleDependency).where(ScheduleDependency.project_id == project.id)
     ).all()
     for dependency in dependencies:
+        predecessor_schedule = schedule_by_folder.get(dependency.predecessor_folder_id)
+        successor_schedule = schedule_by_folder.get(dependency.successor_folder_id)
+        if predecessor_schedule is None or successor_schedule is None:
+            raise HTTPException(status_code=409, detail="A dependency folder is missing its official schedule")
         predecessor_end = proposed_dates.get(
             dependency.predecessor_folder_id,
-            (schedule_by_folder[dependency.predecessor_folder_id].planned_start_date,
-             schedule_by_folder[dependency.predecessor_folder_id].planned_end_date),
+            (predecessor_schedule.planned_start_date, predecessor_schedule.planned_end_date),
         )[1]
         successor_start = proposed_dates.get(
             dependency.successor_folder_id,
-            (schedule_by_folder[dependency.successor_folder_id].planned_start_date,
-             schedule_by_folder[dependency.successor_folder_id].planned_end_date),
+            (successor_schedule.planned_start_date, successor_schedule.planned_end_date),
         )[0]
         required_start = predecessor_end + timedelta(days=dependency.lag_days + 1)
         if successor_start < required_start:
@@ -1727,7 +1729,6 @@ def reopen_project(
         schedule.planned_start_date = selection.planned_start_date
         schedule.planned_end_date = selection.planned_end_date
         schedule.duration_days = (selection.planned_end_date - selection.planned_start_date).days + 1
-        schedule.baseline_duration_days = schedule.duration_days
         schedule.schedule_state = (
             "DELAYED" if selection.planned_end_date < today
             else "PLANNED" if selection.planned_start_date > today
