@@ -149,7 +149,7 @@ export async function getEligibleCoordinators(token: string): Promise<Coordinato
   return data.items.filter(user => user.is_active && user.system_roles.includes("COORDINATOR"));
 }
 
-export function createProject(
+export async function createProject(
   token: string,
   payload: {
     project_code: string;
@@ -160,18 +160,11 @@ export function createProject(
     coordinator_user_id: string;
   },
 ): Promise<Project> {
-  return projectRequest(token, "", "", {
+  const response = await fetch(`${apiBaseUrl()}${API_PREFIX}/projects`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
     body: JSON.stringify(payload),
-  }).catch(async error => {
-    // Project creation is collection-scoped rather than project-scoped.
-    const response = await fetch(`${apiBaseUrl()}${API_PREFIX}/projects`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
-    if (!response.ok) throw new Error(await readError(response));
-    return response.json() as Promise<Project>;
   });
+  if (!response.ok) throw new Error(await readError(response));
+  return response.json() as Promise<Project>;
 }
