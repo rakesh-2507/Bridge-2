@@ -44,7 +44,6 @@ export default function TemplatesPage({ token }: { token: string }) {
   const [lagDays, setLagDays] = useState("0");
 
   const selectedTemplate = templates.find(item => item.id === selectedTemplateId) ?? null;
-  const isDraft = version?.status === "DRAFT";
 
   const loadTemplates = useCallback(async (preferredTemplateId?: string) => {
     const items = await getTemplates(token);
