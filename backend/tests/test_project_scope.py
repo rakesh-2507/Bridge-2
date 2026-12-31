@@ -14,7 +14,7 @@ from app.api.dependencies.project_scope import (
     require_project_member,
 )
 from app.db.base import Base
-from app.models.identity import SystemRole, User, UserSystemRole
+from app.models.identity import User
 from app.models.project import (
     FolderAssignment,
     Project,
@@ -48,16 +48,6 @@ def project_data(db: Session) -> dict[str, object]:
     outsider = User(full_name="Outsider", email="outsider@example.test", password_hash="x")
     db.add_all([coordinator, member_user, outsider])
     db.flush()
-    coordinator_role = SystemRole(code="COORDINATOR", name="Coordinator")
-    member_role = SystemRole(code="PROJECT_MEMBER", name="Project Member")
-    db.add_all([coordinator_role, member_role])
-    db.flush()
-    db.add_all([
-        UserSystemRole(user_id=coordinator.id, role_id=coordinator_role.id),
-        UserSystemRole(user_id=member_user.id, role_id=member_role.id),
-        UserSystemRole(user_id=outsider.id, role_id=member_role.id),
-    ])
-
     template = ProjectTemplate(name="Template", created_by=coordinator.id)
     db.add(template)
     db.flush()
