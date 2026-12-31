@@ -105,7 +105,6 @@ def _resolve_roles(db: Session, role_codes: list[str]) -> list[SystemRole]:
 )
 def create_user(
     body: AdminUserCreate,
-    actor: User = Depends(admin_required),
     db: Session = Depends(get_db),
 ) -> AdminUserResponse:
     user = User(
