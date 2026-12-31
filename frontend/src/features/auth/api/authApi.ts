@@ -1,6 +1,6 @@
-import type { Session } from "../../../api";
+import { apiBaseUrl } from "../../../api";
+import type { Session } from "../types";
 
-const API_BASE = (import.meta.env.VITE_API_BASE_URL || "http://localhost:8000").replace(/\/$/, "");
 const API_PREFIX = "/api/v1";
 
 let refreshRequest: Promise<Session> | null = null;
@@ -17,12 +17,8 @@ async function readError(response: Response): Promise<string> {
   return `Request failed (${response.status})`;
 }
 
-export function apiBaseUrl(): string {
-  return API_BASE;
-}
-
 export async function login(email: string, password: string): Promise<Session> {
-  const response = await fetch(`${API_BASE}${API_PREFIX}/auth/login`, {
+  const response = await fetch(`${apiBaseUrl()}${API_PREFIX}/auth/login`, {
     method: "POST",
     credentials: "include",
     headers: { "Content-Type": "application/json" },
@@ -36,7 +32,7 @@ export function refreshSession(): Promise<Session> {
   if (refreshRequest) return refreshRequest;
 
   const request = (async () => {
-    const response = await fetch(`${API_BASE}${API_PREFIX}/auth/refresh`, {
+    const response = await fetch(`${apiBaseUrl()}${API_PREFIX}/auth/refresh`, {
       method: "POST",
       credentials: "include",
     });
@@ -53,7 +49,7 @@ export function refreshSession(): Promise<Session> {
 }
 
 export async function logout(token: string): Promise<void> {
-  const response = await fetch(`${API_BASE}${API_PREFIX}/auth/logout`, {
+  const response = await fetch(`${apiBaseUrl()}${API_PREFIX}/auth/logout`, {
     method: "POST",
     credentials: "include",
     headers: { Authorization: `Bearer ${token}` },
