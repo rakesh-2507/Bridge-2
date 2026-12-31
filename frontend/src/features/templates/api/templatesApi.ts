@@ -162,3 +162,8 @@ export function archiveTemplateVersion(token: string, templateId: string, versio
 export function setTemplateActive(token: string, templateId: string, active: boolean): Promise<ProjectTemplate> {
   return request(token, `/templates/${templateId}/status?active=${active}`, { method: "PATCH" });
 }
+
+
+export function deleteTemplate(token: string, templateId: string): Promise<void> {
+  return request(token, `/templates/${templateId}`, { method: "DELETE" });
+}
