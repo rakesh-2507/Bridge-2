@@ -86,3 +86,31 @@ export function updateAdminUserRoles(
     body: JSON.stringify({ system_roles: systemRoles }),
   });
 }
+
+export function updateAdminUser(
+  token: string,
+  userId: string,
+  payload: { full_name: string; email: string },
+): Promise<AdminUser> {
+  return adminRequest(token, `/users/${userId}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+}
+
+export function deactivateAdminUser(token: string, userId: string, reason: string): Promise<{ user: AdminUser; action: string }> {
+  return adminRequest(token, `/users/${userId}/deactivate`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ reason, coordinator_replacements: {}, key_person_replacements: {} }),
+  });
+}
+
+export function reactivateAdminUser(token: string, userId: string, reason: string): Promise<{ user: AdminUser; action: string }> {
+  return adminRequest(token, `/users/${userId}/reactivate`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ reason }),
+  });
+}
