@@ -565,7 +565,7 @@ def create_project(
         _notify_user(
             db, recipient_user_id=coordinator.id, event_id=coordinator_assignment.id,
             event_type="PROJECT_COORDINATOR_ASSIGNED", title="Project assigned",
-            message=f"You have been assigned as Coordinator for {project.name}.",
+            message=f"{project.name} has been created and is ready for your setup. Configure work-role assignments, folder schedules, dependencies and Key Persons before activating the project.",
             project_id=project.id,
         )
         instantiate_project_template(db, project.id)
