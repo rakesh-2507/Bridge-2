@@ -135,6 +135,8 @@ def list_project_folders(
     }
     result = []
     for folder in folders:
+        if _folder_has_deleted_ancestor(db, project_id, folder.id):
+            continue
         if member_id is not None and not _member_can_access_folder(
             db, project_id, folder.id, member_id
         ):
@@ -193,7 +195,11 @@ def list_project_documents(
     )
     if folder_id is not None:
         folders_query = folders_query.where(ProjectFolder.id == folder_id)
-    folder_ids = db.scalars(folders_query).all()
+    folder_ids = [
+        item
+        for item in db.scalars(folders_query).all()
+        if not _folder_has_deleted_ancestor(db, project_id, item)
+    ]
     if folder_id is not None and not folder_ids:
         raise HTTPException(status_code=404, detail="Folder not found")
     if member_id is not None:
