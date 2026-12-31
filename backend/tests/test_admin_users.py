@@ -15,6 +15,7 @@ from app.db.base import Base
 from app.db.dependencies import get_db
 from app.main import app
 from app.models.identity import AuthSession, SystemRole, User, UserLifecycleAudit, UserSystemRole
+from app.models.notifications import Notification
 from app.models.project import (
     FolderAssignment,
     Project,
@@ -485,3 +486,74 @@ def test_admin_deactivation_rejects_removal_of_last_official_folder_assignee(
     )
     assert response.status_code == 409
     assert test_db.get(User, departing_user.id).is_active is True
+
+
+def test_admin_deactivation_notifies_affected_coordinator_and_replacement(
+    client: TestClient, admin_user: User, test_db: Session
+) -> None:
+    departing_user, _, folder, _, replacement_member = (
+        _create_folder_lifecycle_fixture(test_db, admin_user)
+    )
+    coordinator_role = test_db.scalar(
+        select(SystemRole).where(SystemRole.code == "COORDINATOR")
+    )
+    assert coordinator_role is not None
+    old_coordinator = User(
+        full_name="Old Coordinator",
+        email="old-coordinator@example.test",
+        password_hash=hash_password("Coordinator-Password-42"),
+        is_active=True,
+    )
+    replacement_coordinator = User(
+        full_name="Replacement Coordinator",
+        email="replacement-coordinator@example.test",
+        password_hash=hash_password("Replacement-Password-42"),
+        is_active=True,
+    )
+    test_db.add_all([old_coordinator, replacement_coordinator])
+    test_db.flush()
+    test_db.add_all([
+        UserSystemRole(user_id=old_coordinator.id, role_id=coordinator_role.id),
+        UserSystemRole(user_id=replacement_coordinator.id, role_id=coordinator_role.id),
+        ProjectCoordinatorAssignment(
+            project_id=folder.project_id,
+            coordinator_user_id=old_coordinator.id,
+            assigned_by=admin_user.id,
+            is_active=True,
+        ),
+    ])
+    test_db.commit()
+
+    response = client.post(
+        f"/api/v1/admin/users/{departing_user.id}/deactivate",
+        headers=_admin_headers(client),
+        json={
+            "reason": "Employment ended",
+            "coordinator_replacements": {
+                str(folder.project_id): str(replacement_coordinator.id)
+            },
+            "key_person_replacements": {
+                str(folder.id): str(replacement_member.id)
+            },
+        },
+    )
+    assert response.status_code == 200, response.text
+
+    impact_notice = test_db.scalar(
+        select(Notification).where(
+            Notification.recipient_user_id == replacement_coordinator.id,
+            Notification.project_id == folder.project_id,
+            Notification.event_type == "USER_DEACTIVATED_IMPACT",
+        )
+    )
+    assignment_notice = test_db.scalar(
+        select(Notification).where(
+            Notification.recipient_user_id == replacement_coordinator.id,
+            Notification.project_id == folder.project_id,
+            Notification.event_type == "PROJECT_COORDINATOR_ASSIGNED",
+        )
+    )
+    assert impact_notice is not None
+    assert impact_notice.reference_type == "project"
+    assert assignment_notice is not None
+    assert assignment_notice.reference_id == folder.project_id
