@@ -134,6 +134,14 @@ def test_admin_creates_project_from_published_template(api_data) -> None:
     assert result["status"] == "DRAFT"
     assert result["calculated_end_date"] == "2027-01-05"
     assert db.scalar(select(ProjectFolder).where(ProjectFolder.project_id == uuid.UUID(result["id"]))) is not None
+    coordinator_notice = db.scalar(
+        select(Notification).where(
+            Notification.recipient_user_id == data["coordinator"].id,
+            Notification.event_type == "PROJECT_COORDINATOR_ASSIGNED",
+        )
+    )
+    assert coordinator_notice is not None
+    assert coordinator_notice.project_id == uuid.UUID(result["id"])
 
 
 def test_coordinator_adds_member_assigns_work_role_and_activates(api_data) -> None:
@@ -171,6 +179,14 @@ def test_coordinator_adds_member_assigns_work_role_and_activates(api_data) -> No
         json={"user_id": str(data["member"].id)},
     )
     assert added.status_code == 201, added.text
+    member_notice = db.scalar(
+        select(Notification).where(
+            Notification.recipient_user_id == data["member"].id,
+            Notification.project_id == uuid.UUID(project_id),
+            Notification.event_type == "PROJECT_MEMBER_ADDED",
+        )
+    )
+    assert member_notice is not None
     role = client.post(
         f"/api/v1/projects/{project_id}/role-assignments",
         headers=headers,
@@ -183,6 +199,14 @@ def test_coordinator_adds_member_assigns_work_role_and_activates(api_data) -> No
     activated = client.post(f"/api/v1/projects/{project_id}/activate", headers=headers)
     assert activated.status_code == 200, activated.text
     assert activated.json()["status"] == "ACTIVE"
+    activation_notice = db.scalar(
+        select(Notification).where(
+            Notification.recipient_user_id == data["member"].id,
+            Notification.project_id == uuid.UUID(project_id),
+            Notification.event_type == "PROJECT_ACTIVATED",
+        )
+    )
+    assert activation_notice is not None
     assignment = db.scalar(select(FolderAssignment).where(FolderAssignment.project_id == uuid.UUID(project_id)))
     assert assignment is not None and assignment.is_key_person
 
