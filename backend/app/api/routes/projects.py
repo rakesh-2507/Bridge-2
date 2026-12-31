@@ -1180,7 +1180,12 @@ def list_project_members(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> list[ProjectMemberResponse]:
-    project = _coordinator_project(db, project_id, user)
+    if _has_role(db, user.id, "ADMIN"):
+        project = db.get(Project, project_id)
+        if project is None:
+            raise HTTPException(status_code=404, detail="Project not found")
+    else:
+        project = _coordinator_project(db, project_id, user)
     members = db.scalars(
         select(ProjectMember)
         .where(ProjectMember.project_id == project.id, ProjectMember.status == "ACTIVE")
