@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type { FormEvent } from "react";
-import { NavLink, Route, Routes, useLocation } from "react-router-dom";
+import { NavLink, Route, Routes } from "react-router-dom";
 import { apiBaseUrl, getProjects, getNotifications, getUnreadNotificationCount, markNotificationRead, markAllNotificationsRead, login, logout, refreshSession, type NotificationItem, type Project, type User } from "./api";
 
 const navigation = [
@@ -120,8 +120,6 @@ export default function App() {
   const [unreadCount, setUnreadCount] = useState(0);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [notificationsError, setNotificationsError] = useState("");
-  const location = useLocation();
-
   const acceptSession = useCallback((session: { access_token: string; user: User }) => {
     setToken(session.access_token);
     setUser(session.user);
@@ -209,8 +207,6 @@ export default function App() {
     setUnreadCount(0);
     setNotificationsOpen(false);
   }
-
-  const pageTitle = useMemo(() => navigation.find(item => item.path === location.pathname)?.label || "Workspace", [location.pathname]);
 
   if (booting) return <div className="boot-screen"><div className="brand-mark">B</div><span>Loading Bridge workspace…</span></div>;
   if (!user || !token) return <LoginScreen onLogin={handleLogin} />;
