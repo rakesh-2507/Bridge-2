@@ -3457,3 +3457,78 @@ def test_coordinator_can_configure_project_schedule(api_data) -> None:
         headers=admin_headers,
     )
     assert admin_read.status_code == 404
+
+
+
+def test_admin_can_delete_untouched_draft_project(api_data) -> None:
+    client, db, data = api_data
+    from app.core.security import hash_password
+
+    data["admin"].password_hash = hash_password("Api-Test-Password-42")
+    db.commit()
+    token = client.post(
+        "/api/v1/auth/login",
+        json={"email": data["admin"].email, "password": "Api-Test-Password-42"},
+    ).json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+    created = client.post(
+        "/api/v1/projects",
+        headers=headers,
+        json={
+            "project_code": "DELETE-DRAFT",
+            "name": "Draft to delete",
+            "template_version_id": str(data["template_version"].id),
+            "start_date": "2027-03-01",
+            "coordinator_user_id": str(data["coordinator"].id),
+            "initial_member_user_ids": [str(data["member"].id)],
+        },
+    )
+    assert created.status_code == 201, created.text
+    project_id = uuid.UUID(created.json()["id"])
+    folder_ids = db.scalars(
+        select(ProjectFolder.id).where(ProjectFolder.project_id == project_id)
+    ).all()
+    member_ids = db.scalars(
+        select(ProjectMember.id).where(ProjectMember.project_id == project_id)
+    ).all()
+
+    deleted = client.delete(f"/api/v1/projects/{project_id}", headers=headers)
+    assert deleted.status_code == 204, deleted.text
+    assert db.get(Project, project_id) is None
+    assert db.scalar(select(ProjectFolder.id).where(ProjectFolder.id.in_(folder_ids))) is None
+    assert db.scalar(select(ProjectMember.id).where(ProjectMember.id.in_(member_ids))) is None
+
+
+def test_admin_cannot_delete_non_draft_project(api_data) -> None:
+    client, db, data = api_data
+    from app.core.security import hash_password
+
+    data["admin"].password_hash = hash_password("Api-Test-Password-42")
+    db.commit()
+    token = client.post(
+        "/api/v1/auth/login",
+        json={"email": data["admin"].email, "password": "Api-Test-Password-42"},
+    ).json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+    created = client.post(
+        "/api/v1/projects",
+        headers=headers,
+        json={
+            "project_code": "DELETE-ACTIVE",
+            "name": "Active project",
+            "template_version_id": str(data["template_version"].id),
+            "start_date": "2027-03-01",
+            "coordinator_user_id": str(data["coordinator"].id),
+        },
+    )
+    assert created.status_code == 201, created.text
+    project_id = uuid.UUID(created.json()["id"])
+    project = db.get(Project, project_id)
+    assert project is not None
+    project.status = "ACTIVE"
+    db.commit()
+
+    deleted = client.delete(f"/api/v1/projects/{project_id}", headers=headers)
+    assert deleted.status_code == 409
+    assert deleted.json()["detail"] == "Only DRAFT projects can be deleted"
+    assert db.get(Project, project_id) is not None
