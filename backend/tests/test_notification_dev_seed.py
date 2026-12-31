@@ -1,9 +1,8 @@
 from collections.abc import Generator
 from datetime import UTC, datetime
 
-import pytest
-
 from fastapi.testclient import TestClient
+import pytest
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
@@ -132,7 +131,7 @@ def test_development_seed_requires_authentication(client: TestClient) -> None:
 
 
 def test_development_seed_is_hidden_outside_development(
-    client: TestClient, monkeypatch: pytest.MonkeyPatch
+    client: TestClient, test_user: User, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     headers = _auth_headers(client)
     monkeypatch.setattr(settings, "app_env", "production")
