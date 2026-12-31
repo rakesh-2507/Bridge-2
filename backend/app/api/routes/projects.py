@@ -775,7 +775,7 @@ def _create_membership_request(
         if member is None or member.status == "ACTIVE":
             raise HTTPException(status_code=409, detail="No previous inactive membership is available to rejoin")
         if not user.is_active:
-            raise HTTPException(status_code=422, detail="Rejoining requires an active user with the PROJECT_MEMBER role")
+            raise HTTPException(status_code=422, detail="Rejoining requires an active organization user")
     pending = db.scalar(select(ProjectMemberRequest.id).where(
         ProjectMemberRequest.project_member_id == member.id,
         ProjectMemberRequest.status == "PENDING",
@@ -1186,7 +1186,7 @@ def add_project_member(
     ):
         raise HTTPException(
             status_code=422,
-            detail="Project members must be active organization users with the PROJECT_MEMBER role",
+            detail="Project members must be active organization users",
         )
     existing = db.scalar(
         select(ProjectMember).where(
