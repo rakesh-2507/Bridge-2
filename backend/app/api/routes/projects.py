@@ -69,6 +69,7 @@ from app.schemas.project import (
     ProjectResponse,
     ProjectRoleAssignmentCreate,
     ProjectRoleAssignmentResponse,
+    ProjectScheduleUpdate,
     ProjectUserSearchResult,
 )
 from app.services.notifications import create_notification
@@ -76,6 +77,7 @@ from app.services.project_progress import (
     calculate_official_descendant_leaf_progress,
     calculate_project_progress,
 )
+from app.services.project_schedule import ScheduleCalculationError, calculate_folder_schedule
 from app.services.project_setup import (
     ProjectSetupError,
     activate_project,
@@ -2128,6 +2130,184 @@ def reopen_project(
         raise HTTPException(status_code=409, detail="Project could not be reopened") from None
     db.refresh(project)
     return _project_response(db, project)
+
+
+@router.get("/{project_id}/schedule")
+def get_project_schedule(
+    project_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Return the Coordinator's project-owned folder schedule and FS dependencies."""
+    project = _coordinator_project(db, project_id, user)
+    folders = db.scalars(
+        select(ProjectFolder)
+        .where(
+            ProjectFolder.project_id == project.id,
+            ProjectFolder.folder_source == "TEMPLATE",
+            ProjectFolder.deleted_at.is_(None),
+        )
+        .order_by(ProjectFolder.name)
+    ).all()
+    schedules = db.scalars(
+        select(FolderSchedule).where(FolderSchedule.project_id == project.id)
+    ).all()
+    dependencies = db.scalars(
+        select(ScheduleDependency).where(ScheduleDependency.project_id == project.id)
+    ).all()
+    schedule_by_folder = {item.project_folder_id: item for item in schedules}
+    return {
+        "project_start_date": project.start_date,
+        "calculated_end_date": project.calculated_end_date,
+        "folders": [
+            {
+                "project_folder_id": str(folder.id),
+                "name": folder.name,
+                "parent_folder_id": str(folder.parent_folder_id) if folder.parent_folder_id else None,
+                "duration_days": schedule_by_folder[folder.id].duration_days if folder.id in schedule_by_folder else 1,
+                "planned_start_date": schedule_by_folder[folder.id].planned_start_date if folder.id in schedule_by_folder else project.start_date,
+                "planned_end_date": schedule_by_folder[folder.id].planned_end_date if folder.id in schedule_by_folder else None,
+                "is_scheduled": folder.id in schedule_by_folder,
+            }
+            for folder in folders
+        ],
+        "dependencies": [
+            {
+                "predecessor_folder_id": str(item.predecessor_folder_id),
+                "successor_folder_id": str(item.successor_folder_id),
+                "dependency_type": item.dependency_type,
+                "lag_days": item.lag_days,
+            }
+            for item in dependencies
+        ],
+    }
+
+
+@router.put("/{project_id}/schedule")
+def update_project_schedule(
+    project_id: uuid.UUID,
+    body: ProjectScheduleUpdate,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Save Coordinator-defined durations and FS dependencies, then calculate all dates."""
+    project = _coordinator_project(db, project_id, user)
+    if project.status != "DRAFT":
+        raise HTTPException(status_code=409, detail="Schedules can only be configured before project activation")
+
+    folders = db.scalars(
+        select(ProjectFolder)
+        .where(
+            ProjectFolder.project_id == project.id,
+            ProjectFolder.folder_source == "TEMPLATE",
+            ProjectFolder.deleted_at.is_(None),
+        )
+        .with_for_update()
+    ).all()
+    folder_ids = {item.id for item in folders}
+    submitted_ids = {item.project_folder_id for item in body.folders}
+    if submitted_ids != folder_ids:
+        raise HTTPException(
+            status_code=422,
+            detail="Schedule input must include every active official project folder and no other folders",
+        )
+
+    dependency_rows = [
+        (item.predecessor_folder_id, item.successor_folder_id, item.lag_days)
+        for item in body.dependencies
+    ]
+    try:
+        calculated = calculate_folder_schedule(
+            project.start_date,
+            {item.project_folder_id: item.duration_days for item in body.folders},
+            dependency_rows,
+            {
+                item.project_folder_id: item.planned_start_date
+                for item in body.folders
+                if item.planned_start_date is not None
+            },
+        )
+    except ScheduleCalculationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    for dependency in body.dependencies:
+        if (
+            dependency.predecessor_folder_id not in folder_ids
+            or dependency.successor_folder_id not in folder_ids
+        ):
+            raise HTTPException(status_code=422, detail="Dependency references a folder outside this project")
+
+    existing_schedules = {
+        item.project_folder_id: item
+        for item in db.scalars(
+            select(FolderSchedule)
+            .where(FolderSchedule.project_id == project.id)
+            .with_for_update()
+        ).all()
+    }
+    for item in body.folders:
+        start_date, end_date = calculated[item.project_folder_id]
+        schedule = existing_schedules.get(item.project_folder_id)
+        if schedule is None:
+            schedule = FolderSchedule(
+                project_id=project.id,
+                project_folder_id=item.project_folder_id,
+                folder_source="TEMPLATE",
+                planned_start_date=start_date,
+                planned_end_date=end_date,
+                duration_days=item.duration_days,
+            )
+            db.add(schedule)
+        else:
+            schedule.planned_start_date = start_date
+            schedule.planned_end_date = end_date
+            schedule.duration_days = item.duration_days
+
+    for dependency in db.scalars(
+        select(ScheduleDependency).where(ScheduleDependency.project_id == project.id)
+    ).all():
+        db.delete(dependency)
+    db.flush()
+    for item in body.dependencies:
+        db.add(
+            ScheduleDependency(
+                project_id=project.id,
+                predecessor_folder_id=item.predecessor_folder_id,
+                successor_folder_id=item.successor_folder_id,
+                dependency_type="FS",
+                lag_days=item.lag_days,
+            )
+        )
+    project.calculated_end_date = max(end_date for _, end_date in calculated.values())
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Project schedule conflicts with existing data") from None
+
+    return {
+        "project_id": str(project.id),
+        "project_start_date": project.start_date,
+        "calculated_end_date": project.calculated_end_date,
+        "folders": [
+            {
+                "project_folder_id": str(item.project_folder_id),
+                "duration_days": item.duration_days,
+                "planned_start_date": calculated[item.project_folder_id][0],
+                "planned_end_date": calculated[item.project_folder_id][1],
+            }
+            for item in body.folders
+        ],
+        "dependencies": [
+            {
+                "predecessor_folder_id": str(item.predecessor_folder_id),
+                "successor_folder_id": str(item.successor_folder_id),
+                "dependency_type": "FS",
+                "lag_days": item.lag_days,
+            }
+            for item in body.dependencies
+        ],
+    }
 
 
 @router.post("/{project_id}/activate", response_model=ProjectResponse)
