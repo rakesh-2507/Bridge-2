@@ -50,3 +50,27 @@ Run it under the same service account/environment that can access the configured
 PostgreSQL database and private storage directory. Configure Task Scheduler to retry
 on a non-zero exit code. Do not run the task concurrently on multiple machines unless
 the database supports row-level `SKIP LOCKED` locking.
+
+
+## Notification maintenance
+
+Run the notification maintenance command once per day. It generates idempotent
+`FOLDER_OVERDUE` and `PROJECT_END_DATE_REACHED` in-app notifications, then removes
+notification rows older than one year. Re-running the same day's job is safe: each
+scheduled event is deduplicated by its resource and due-date occurrence.
+
+From the backend directory:
+
+```powershell
+.\\.venv\\Scripts\\python.exe -m app.commands.run_notification_maintenance
+```
+
+Add a separate daily Windows Task Scheduler task (or add this command to the existing
+daily maintenance runner):
+
+- **Program/script:** the full path to `backend\\.venv\\Scripts\\python.exe`
+- **Add arguments:** `-m app.commands.run_notification_maintenance`
+- **Start in:** the full path to the `backend` directory
+
+Run it with the same service account and environment as the API. The command uses one
+database transaction for scheduled notification generation and retention cleanup.
