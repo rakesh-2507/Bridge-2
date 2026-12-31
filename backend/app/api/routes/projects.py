@@ -60,7 +60,6 @@ from app.schemas.project import (
     ProjectFolderResponse,
     ProjectLifecycleAuditResponse,
     ProjectMemberCreate,
-    ProjectMemberLeaveResponse,
     ProjectMemberRemove,
     ProjectMemberRequestCreate,
     ProjectMemberRequestDecision,
