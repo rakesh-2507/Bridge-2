@@ -1,0 +1,238 @@
+import { useState } from "react";
+import type { FormEvent } from "react";
+import { apiBaseUrl } from "../../../api";
+
+export default function LoginPage({ onLogin }: { onLogin: (email: string, password: string) => Promise<void> }) {
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setError("");
+    setBusy(true);
+    try {
+      await onLogin(email, password);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Unable to sign in");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <main className="login-page">
+      <section className="login-card">
+        <div className="brand login-brand"><div className="brand-mark">B</div><div><strong>bridge<span>2.0</span></strong><small>PROJECT WORKSPACE</small></div></div>
+        <div className="eyebrow">WELCOME BACK</div>
+        <h1>Sign in to Bridge</h1>
+        <p className="muted">Manage projects, assignments and delivery from one workspace.</p>
+        <form onSubmit={submit} className="login-form">
+          <label htmlFor="email">Email address</label>
+          <input id="email" type="email" autoComplete="username" value={email} onChange={event => setEmail(event.target.value)} placeholder="you@company.com" required />
+          <label htmlFor="password">Password</label>
+          <input id="password" type="password" autoComplete="current-password" value={password} onChange={event => setPassword(event.target.value)} placeholder="Enter your password" required />
+          {error && <div className="error-banner" role="alert">{error}</div>}
+          <button className="primary-button" type="submit" disabled={busy}>{busy ? "Signing in…" : "Sign in"} <span>→</span></button>
+        </form>
+        <div className="login-foot">Secure organization access · API: {apiBaseUrl()}</div>
+      </section>
+    </main>
+  );
+}
+
+function OverviewPage({ user, summary, loading, error, onRetry }: { user: User; summary: DashboardSummary | null; loading: boolean; error: string; onRetry: () => void }) {
+  const [projectFilter, setProjectFilter] = useState("ALL");
+  const projects = summary?.projects ?? [];
+  const visibleWork = (summary?.assigned_work ?? []).filter(item => projectFilter === "ALL" || item.project_id === projectFilter);
+  const visibleOverdue = (summary?.overdue_work ?? []).filter(item => projectFilter === "ALL" || item.project_id === projectFilter);
+  const visibleUpcoming = (summary?.upcoming_work ?? []).filter(item => projectFilter === "ALL" || item.project_id === projectFilter);
+  const active = summary?.project_status_counts.ACTIVE ?? 0;
+  const pending = (summary?.counts.pending_membership_requests ?? 0) + (summary?.counts.pending_delay_requests ?? 0);
+  const pendingMembershipRequests = summary?.pending_membership_requests ?? [];
+  const pendingDelayRequests = summary?.pending_delay_requests ?? [];
+  return (
+    <section className="page">
+      <PageContext title="Overview" />
+      <div className="page-heading"><div><div className="eyebrow">{summary?.is_admin ? "ORGANIZATION WORKSPACE" : "YOUR WORKSPACE"}</div><h1>Good to see you, {user.full_name.split(" ")[0]}</h1><p className="muted">Your project responsibilities, work and delivery deadlines in one place.</p></div><StatusPill status="CONNECTED" /></div>
+      {error && <div className="error-banner">{error} <button className="text-button" onClick={onRetry}>Retry</button></div>}
+      <div className="metric-grid">
+        <div className="metric-card"><span>All projects</span><strong>{loading ? "—" : summary?.project_count ?? 0}</strong><small>{summary?.is_admin ? "Across the organization" : "Projects you can access"}</small></div>
+        <div className="metric-card"><span>Active</span><strong>{loading ? "—" : active}</strong><small>Currently in delivery</small></div>
+        <div className="metric-card"><span>Overdue folders</span><strong>{loading ? "—" : summary?.counts.overdue_folders ?? 0}</strong><small>Assigned work past its deadline</small></div>
+        <div className="metric-card"><span>Pending actions</span><strong>{loading ? "—" : pending}</strong><small>Membership and delay requests</small></div>
+      </div>
+      <div className="dashboard-toolbar"><div><h2>My workspace</h2><p>Project roles and assigned delivery work</p></div><label className="project-filter-label">Project <select value={projectFilter} onChange={event => setProjectFilter(event.target.value)}><option value="ALL">All projects</option>{projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}</select></label></div>
+      {loading ? <div className="loading-state">Loading dashboard…</div> : <>
+        <div className="dashboard-project-list">
+          {projects.filter(project => projectFilter === "ALL" || project.id === projectFilter).map(project => <article className="dashboard-project" key={project.id}>
+            <div className="dashboard-project-main"><span className="project-code">{project.project_code}</span><h3>{project.name}</h3><div className="role-list">{project.roles.map(role => <span className="role-chip" key={role}>{role.replaceAll("_", " ")}</span>)}</div></div>
+            <div className="dashboard-project-progress"><StatusPill status={project.status} /><strong>{project.progress_percentage === null ? "—" : `${project.progress_percentage}%`}</strong><div className="progress-track"><div className="progress-value" style={{ width: `${project.progress_percentage ?? 0}%` }} /></div></div>
+          </article>)}
+          {!projects.length && <div className="empty-state compact"><div className="empty-icon">✦</div><h2>Your workspace is ready</h2><p>When you’re assigned to a project, it will show up here.</p></div>}
+        </div>
+        <div className="dashboard-work-grid">
+          <section className="dashboard-panel"><div className="dashboard-panel-heading"><div><h2>Assigned folders</h2><p>{visibleWork.length} folders in your scope</p></div></div>
+            {visibleWork.length ? <div className="dashboard-work-list">{visibleWork.slice(0, 6).map(item => <div className="dashboard-work-item" key={item.folder_id}><div><strong>{item.folder_name}</strong><small>{item.project_name}{item.is_key_person ? " · Key Person" : ""}</small></div><div className="work-progress"><strong>{item.progress_percentage}%</strong><div className="progress-track"><div className="progress-value" style={{ width: `${item.progress_percentage}%` }} /></div><small>Due {new Date(`${item.planned_end_date}T00:00:00`).toLocaleDateString()}</small></div></div>)}</div> : <div className="panel-empty">No assigned folders for this project filter.</div>}
+          </section>
+          <section className="dashboard-panel"><div className="dashboard-panel-heading"><div><h2>Needs attention</h2><p>Overdue and upcoming deadlines</p></div></div>
+            {visibleOverdue.length || visibleUpcoming.length ? <div className="dashboard-work-list">{[...visibleOverdue.slice(0, 4).map(item => ({ ...item, urgency: "OVERDUE" })), ...visibleUpcoming.slice(0, 4).map(item => ({ ...item, urgency: "DUE SOON" }))].map(item => <div className="attention-item" key={item.folder_id}><span className={item.urgency === "OVERDUE" ? "attention-dot overdue" : "attention-dot"} /><div><strong>{item.folder_name}</strong><small>{item.project_name} · {item.urgency}</small></div><time>{new Date(`${item.planned_end_date}T00:00:00`).toLocaleDateString()}</time></div>)}</div> : <div className="panel-empty">No overdue or upcoming deadlines in this project filter.</div>}
+          </section>
+        </div>
+        {(pendingMembershipRequests.length || pendingDelayRequests.length) ? <section className="dashboard-panel approvals-panel"><div className="dashboard-panel-heading"><div><h2>Pending approvals</h2><p>Requests awaiting your Coordinator review</p></div><span className="approval-count">{pending}</span></div>
+          {pendingMembershipRequests.filter(item => projectFilter === "ALL" || item.project_id === projectFilter).map(item => <div className="approval-row" key={item.id}><strong>{item.request_type} request</strong><span>{item.project_name}</span><small>{item.reason}</small></div>)}
+          {pendingDelayRequests.filter(item => projectFilter === "ALL" || item.project_id === projectFilter).map(item => <div className="approval-row" key={item.id}><strong>Delay request · {item.folder_name}</strong><span>{item.project_name}</span><small>{item.explanation}</small></div>)}
+        </section> : null}
+      </>}
+    </section>
+  );
+}
+
+function PlaceholderPage({ title }: { title: string }) {
+  return <section className="page"><PageContext title={title} /><div className="eyebrow">BRIDGE WORKSPACE</div><h1>{title}</h1><p className="muted">This module will be connected to its API in the next frontend delivery phase.</p><div className="empty-state"><div className="empty-icon">✦</div><h2>{title} workspace</h2><p>We’re building this module next.</p></div></section>;
+}
+
+export default function App() {
+  const [token, setToken] = useState("");
+  const [user, setUser] = useState<User | null>(null);
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [dashboard, setDashboard] = useState<DashboardSummary | null>(null);
+  const [dashboardLoading, setDashboardLoading] = useState(true);
+  const [dashboardError, setDashboardError] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [projectsError, setProjectsError] = useState("");
+  const [booting, setBooting] = useState(true);
+  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [unreadCount, setUnreadCount] = useState(0);
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [notificationsError, setNotificationsError] = useState("");
+  const acceptSession = useCallback((session: { access_token: string; user: User }) => {
+    setToken(session.access_token);
+    setUser(session.user);
+  }, []);
+
+  const loadDashboard = useCallback(async (accessToken: string) => {
+    setDashboardLoading(true);
+    setDashboardError("");
+    try {
+      setDashboard(await getDashboardSummary(accessToken));
+    } catch (reason) {
+      setDashboardError(reason instanceof Error ? reason.message : "Could not load dashboard");
+    } finally {
+      setDashboardLoading(false);
+    }
+  }, []);
+
+  const loadWorkspace = useCallback(async (accessToken: string) => {
+    setLoading(true);
+    setProjectsError("");
+    try {
+      setProjects(await getProjects(accessToken));
+    } catch (reason) {
+      setProjectsError(reason instanceof Error ? reason.message : "Could not load projects");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    refreshSession().then(session => {
+      if (!active) return;
+      acceptSession(session);
+    }).catch(() => {
+      if (active) setBooting(false);
+    });
+    return () => { active = false; };
+  }, [acceptSession]);
+
+  const loadNotifications = useCallback(async (accessToken: string) => {
+    try {
+      const [result, unread] = await Promise.all([
+        getNotifications(accessToken),
+        getUnreadNotificationCount(accessToken),
+      ]);
+      setNotifications(result.items);
+      setUnreadCount(unread);
+      setNotificationsError("");
+    } catch (reason) {
+      setNotificationsError(reason instanceof Error ? reason.message : "Could not load notifications");
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!token) return;
+    setBooting(false);
+    void loadWorkspace(token);
+    void loadDashboard(token);
+    void loadNotifications(token);
+  }, [token, loadWorkspace, loadDashboard, loadNotifications]);
+
+  async function handleLogin(email: string, password: string) {
+    const session = await login(email, password);
+    acceptSession(session);
+  }
+
+  async function handleNotificationClick(item: NotificationItem) {
+    if (!item.is_read) {
+      try {
+        await markNotificationRead(token, item.id);
+        setNotifications(current => current.map(notification => notification.id === item.id ? { ...notification, is_read: true } : notification));
+        setUnreadCount(count => Math.max(0, count - 1));
+      } catch (reason) {
+        setNotificationsError(reason instanceof Error ? reason.message : "Could not update notification");
+      }
+    }
+  }
+
+  async function handleMarkAllRead() {
+    try {
+      await markAllNotificationsRead(token);
+      setNotifications(current => current.map(item => ({ ...item, is_read: true })));
+      setUnreadCount(0);
+    } catch (reason) {
+      setNotificationsError(reason instanceof Error ? reason.message : "Could not update notifications");
+    }
+  }
+
+  async function handleLogout() {
+    if (token) {
+      try { await logout(token); } catch { /* Local sign-out still clears the workspace. */ }
+    }
+    setToken("");
+    setUser(null);
+    setProjects([]);
+    setDashboard(null);
+    setDashboardLoading(true);
+    setNotifications([]);
+    setUnreadCount(0);
+    setNotificationsOpen(false);
+  }
+
+  if (booting) return <div className="boot-screen"><div className="brand-mark">B</div><span>Loading Bridge workspace…</span></div>;
+  if (!user || !token) return <LoginScreen onLogin={handleLogin} />;
+
+  return (
+    <div className="app-shell">
+      <header className="topbar"><div className="topbar-left"><div className="brand topbar-brand" title="Bridge 2.0"><div className="brand-mark">B</div></div></div><div className="topbar-right"><div className="notification-wrap"><button className={"notification-button" + (notificationsOpen ? " is-open" : "")} onClick={() => { const next = !notificationsOpen; setNotificationsOpen(next); if (next) void loadNotifications(token); }} title="Notifications" aria-label={`Notifications, ${unreadCount} unread`} aria-expanded={notificationsOpen}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4" /></svg>{unreadCount > 0 && <span className="notification-count">{unreadCount > 99 ? "99+" : unreadCount}</span>}</button>{notificationsOpen && <div className="notification-panel"><div className="notification-panel-head"><strong>Notifications</strong>{unreadCount > 0 && <button onClick={() => void handleMarkAllRead()}>Mark all read</button>}</div>{notificationsError && <p className="notification-error">{notificationsError}</p>}{notifications.length ? <div className="notification-list">{notifications.map(item => <button key={item.id} className={"notification-item" + (item.is_read ? "" : " unread")} onClick={() => void handleNotificationClick(item)}><span className="notification-item-title">{item.title}</span><span className="notification-item-message">{item.message}</span><time>{new Date(item.created_at).toLocaleString()}</time></button>)}</div> : !notificationsError && <div className="notification-empty">You’re all caught up.</div>}</div>}</div><span className="status-dot" /> <span>Connected</span><span className="topbar-divider" /><span className="topbar-email">{user.email}</span></div></header>
+      <div className="workspace-body">
+        <aside className="sidebar" aria-label="Main navigation">
+          <nav aria-label="Workspace">{navigation.map(item => <NavLink key={item.path} to={item.path} end={item.path === "/"} title={item.label} aria-label={item.label} className={({ isActive }) => "nav-link" + (isActive ? " active" : "")}><span className="nav-icon" aria-hidden="true">{item.icon}</span><span className="nav-text">{item.label}</span></NavLink>)}</nav>
+          <div className="sidebar-bottom"><div className="avatar" title={user.full_name} aria-label={user.full_name}>{user.full_name.slice(0, 1).toUpperCase()}</div><button className="logout-button" onClick={handleLogout} title="Sign out" aria-label="Sign out">↪</button></div>
+        </aside>
+        <main className="main-area">
+        <Routes>
+          <Route path="/" element={<OverviewPage user={user} summary={dashboard} loading={dashboardLoading} error={dashboardError} onRetry={() => void loadDashboard(token)} />} />
+          <Route path="/projects" element={<ProjectsPage projects={projects} loading={loading} error={projectsError} onRetry={() => void loadWorkspace(token)} />} />
+          <Route path="/projects/:projectId" element={<ProjectViewPage token={token} projects={projects} projectsLoading={loading} user={user} />} />
+          <Route path="/templates" element={<PlaceholderPage title="Templates" />} />
+          <Route path="/team" element={<PlaceholderPage title="Team" />} />
+          <Route path="/reports" element={<PlaceholderPage title="Reports" />} />
+          <Route path="*" element={<PlaceholderPage title="Page not found" />} />
+        </Routes>
+        </main>
+      </div>
+    </div>
+  );
+}
