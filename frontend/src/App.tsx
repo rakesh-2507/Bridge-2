@@ -85,7 +85,7 @@ function ProjectsPage({ projects, loading, error, onRetry }: { projects: Project
 }
 
 
-function ProjectDetailPage({ token, projects, projectsLoading }: { token: string; projects: Project[]; projectsLoading: boolean }) {
+function ProjectDetailPage({ token, projects, projectsLoading, user }: { token: string; projects: Project[]; projectsLoading: boolean; user: User }) {
   const { projectId = "" } = useParams();
   const project = projects.find(item => item.id === projectId);
   const [folders, setFolders] = useState<ProjectFolder[]>([]);
@@ -403,7 +403,7 @@ export default function App() {
         <main className="main-area">
         <Routes>
           <Route path="/" element={<OverviewPage user={user} summary={dashboard} loading={dashboardLoading} error={dashboardError} onRetry={() => void loadDashboard(token)} />} />
-          <Route path="/projects" element={<ProjectsPage projects={projects} loading={loading} error={projectsError} onRetry={() => void loadWorkspace(token)} />} />\n          <Route path="/projects/:projectId" element={<ProjectDetailPage token={token} projects={projects} projectsLoading={loading} />} />
+          <Route path="/projects" element={<ProjectsPage projects={projects} loading={loading} error={projectsError} onRetry={() => void loadWorkspace(token)} />} />\n          <Route path="/projects/:projectId" element={<ProjectDetailPage token={token} projects={projects} projectsLoading={loading} user={user} />} />
           <Route path="/templates" element={<PlaceholderPage title="Templates" />} />
           <Route path="/team" element={<PlaceholderPage title="Team" />} />
           <Route path="/reports" element={<PlaceholderPage title="Reports" />} />
