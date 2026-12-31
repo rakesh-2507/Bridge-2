@@ -1136,8 +1136,12 @@ def search_project_member_candidates(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> list[ProjectUserSearchResult]:
-    """Search active organization users eligible to join this Coordinator's project."""
-    project = _coordinator_project(db, project_id, user)
+    """Search active organization users eligible for Admin-managed project membership."""
+    if not _has_role(db, user.id, "ADMIN"):
+        raise HTTPException(status_code=403, detail="Only Admins can add project members")
+    project = db.get(Project, project_id)
+    if project is None:
+        raise HTTPException(status_code=404, detail="Project not found")
     search_term = q.strip()
     if len(search_term) < 2:
         return []
@@ -1195,7 +1199,11 @@ def add_project_member(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> ProjectMemberResponse:
-    project = _coordinator_project(db, project_id, user)
+    if not _has_role(db, user.id, "ADMIN"):
+        raise HTTPException(status_code=403, detail="Only Admins can add project members")
+    project = db.get(Project, project_id)
+    if project is None:
+        raise HTTPException(status_code=404, detail="Project not found")
     if project.status not in {"DRAFT", "ACTIVE"}:
         raise HTTPException(status_code=409, detail="Project does not accept membership changes")
     try:
