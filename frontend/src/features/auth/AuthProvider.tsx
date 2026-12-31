@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
-import type { Session, User } from "../../api";
+import type { Session, User } from "./types";
 import { login as loginRequest, logout as logoutRequest, refreshSession } from "./api/authApi";
 
 type AuthStatus = "loading" | "authenticated" | "unauthenticated";
