@@ -326,6 +326,9 @@ def test_admin_adds_member_coordinator_assigns_work_role_and_activates(api_data)
     ).json()["access_token"]
     admin_headers = {"Authorization": f"Bearer {admin_token}"}
     coordinator_headers = {"Authorization": f"Bearer {coordinator_token}"}
+    initial_members = client.get(f"/api/v1/projects/{project_id}/members", headers=admin_headers)
+    assert initial_members.status_code == 200, initial_members.text
+    assert initial_members.json() == []
     added = client.post(
         f"/api/v1/projects/{project_id}/members",
         headers=admin_headers,
