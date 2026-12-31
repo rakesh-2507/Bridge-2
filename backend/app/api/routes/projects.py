@@ -1890,21 +1890,35 @@ def submit_folder_delay_request(
     if schedule is None or schedule.progress_percentage >= 100 or schedule.planned_end_date >= today:
         raise HTTPException(status_code=409, detail="A delay request is allowed only for an incomplete overdue folder")
 
+    pending_request = db.scalar(
+        select(FolderDelayRequest.id)
+        .where(
+            FolderDelayRequest.project_folder_id == folder.id,
+            FolderDelayRequest.status == "PENDING",
+        )
+        .with_for_update()
+    )
+    if pending_request is not None:
+        raise HTTPException(
+            status_code=409,
+            detail="This folder already has a pending delay request",
+        )
+
     request = FolderDelayRequest(
         project_id=project.id,
         project_folder_id=folder.id,
         submitted_by=user.id,
         explanation=body.explanation,
     )
-    db.add(request)
-    db.flush()
-    _notify_project_coordinator(
-        db, project.id, event_id=request.id,
-        event_type="FOLDER_DELAY_REQUESTED", title="Delay explanation submitted",
-        message=f'A Key Person submitted a delay explanation for "{folder.name}".',
-        reference_type="folder_delay_request", reference_id=request.id,
-    )
     try:
+        db.add(request)
+        db.flush()
+        _notify_project_coordinator(
+            db, project.id, event_id=request.id,
+            event_type="FOLDER_DELAY_REQUESTED", title="Delay explanation submitted",
+            message=f'A Key Person submitted a delay explanation for "{folder.name}".',
+            reference_type="folder_delay_request", reference_id=request.id,
+        )
         db.commit()
     except IntegrityError:
         db.rollback()
