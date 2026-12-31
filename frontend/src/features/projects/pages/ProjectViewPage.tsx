@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import type { Project, ProjectFolder, ProjectDocument, ProjectMember, MembershipRequest } from "../types";
 import type { User } from "../../../api";
-import { getProjectFolders, getProjectDocuments, getProjectMembers, addProjectMember, getMembershipRequests, decideMembershipRequest, searchProjectMemberCandidates } from "../api/projectApi";
+import { getProjectFolders, getProjectDocuments, getProjectMembers, addProjectMember, getMembershipRequests, decideMembershipRequest } from "../api/projectApi";
 import type { ProjectUserOption } from "../api/projectApi";
 import UserPicker from "../components/UserPicker";
 import PageContext from "../../../shared/components/PageContext";
