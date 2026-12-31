@@ -180,6 +180,94 @@ def update_template(
     return _template_payload(db, template)
 
 
+@router.delete("/{template_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_template(
+    template_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> None:
+    """Permanently delete an unused, inactive template and its version structure."""
+    _require_admin(db, user)
+    template = db.scalar(
+        select(ProjectTemplate)
+        .where(ProjectTemplate.id == template_id)
+        .with_for_update()
+    )
+    if template is None:
+        raise HTTPException(status_code=404, detail="Template not found")
+    if template.is_active:
+        raise HTTPException(
+            status_code=409,
+            detail="Deactivate the template before permanently deleting it.",
+        )
+
+    versions = db.scalars(
+        select(TemplateVersion)
+        .where(TemplateVersion.template_id == template_id)
+        .with_for_update()
+    ).all()
+    version_ids = [item.id for item in versions]
+    if version_ids:
+        linked_projects = db.scalar(
+            select(func.count(Project.id)).where(
+                Project.template_version_id.in_(version_ids)
+            )
+        ) or 0
+        if linked_projects:
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    f"This template is used by {linked_projects} project(s). "
+                    "It cannot be permanently deleted because project history, "
+                    "folders, assignments and audit records must be preserved. "
+                    "Keep it inactive or archived instead."
+                ),
+            )
+
+        folder_ids = db.scalars(
+            select(TemplateFolder.id).where(
+                TemplateFolder.template_version_id.in_(version_ids)
+            )
+        ).all()
+        db.execute(delete(TemplateFolderDependency).where(
+            TemplateFolderDependency.template_version_id.in_(version_ids)
+        ))
+        db.execute(delete(TemplateFolderRoleRequirement).where(
+            TemplateFolderRoleRequirement.template_version_id.in_(version_ids)
+        ))
+        db.execute(delete(TemplateFolderSchedule).where(
+            TemplateFolderSchedule.template_version_id.in_(version_ids)
+        ))
+
+        # Self-referencing parent links are RESTRICT; delete leaves first.
+        remaining = set(folder_ids)
+        while remaining:
+            parents_with_children = set(db.scalars(
+                select(TemplateFolder.parent_folder_id).where(
+                    TemplateFolder.id.in_(remaining),
+                    TemplateFolder.parent_folder_id.in_(remaining),
+                )
+            ).all())
+            leaves = remaining - parents_with_children
+            if not leaves:
+                raise HTTPException(
+                    status_code=409,
+                    detail="The template folder hierarchy is invalid and cannot be safely deleted.",
+                )
+            db.execute(delete(TemplateFolder).where(TemplateFolder.id.in_(leaves)))
+            remaining -= leaves
+
+        db.execute(delete(TemplateWorkRole).where(
+            TemplateWorkRole.template_version_id.in_(version_ids)
+        ))
+        db.execute(delete(TemplateVersion).where(
+            TemplateVersion.id.in_(version_ids)
+        ))
+
+    db.delete(template)
+    db.commit()
+
+
 @router.post("/{template_id}/versions", status_code=status.HTTP_201_CREATED)
 def create_template_version(
     template_id: uuid.UUID,
