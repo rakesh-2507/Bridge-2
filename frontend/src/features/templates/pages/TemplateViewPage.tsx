@@ -93,9 +93,9 @@ export default function TemplateViewPage({ token }: { token: string }) {
           <span className={"template-state " + (template.is_active ? "active" : "inactive")}>{template.is_active ? "Active" : "Inactive"}</span>
         </div>
         <div className="template-view-actions">
-          <span className="template-version-summary">{version?.status === "DRAFT" ? "Draft setup" : version?.status === "ARCHIVED" ? "Archived template" : "Published template"}</span>
+          <span className="template-version-summary">{version?.status === "DRAFT" ? "Draft setup" : version?.status === "ARCHIVED" ? "Archived version" : "Published template"}</span>
           <button type="button" className="templates-secondary-button" disabled={busy || (!template.is_active && !template.versions.some(item => item.status === "PUBLISHED"))} title={!template.is_active && !template.versions.some(item => item.status === "PUBLISHED") ? "Finish creating the template before activating it." : undefined} onClick={() => void runAction(() => setTemplateActive(token, template.id, !template.is_active), template.is_active ? "Template deactivated." : "Template activated.")}>{template.is_active ? "Deactivate" : "Activate"}</button>
-          {version?.status === "PUBLISHED" && <button type="button" className="templates-secondary-button template-archive-button" disabled={busy || template.is_active} title={template.is_active ? "Deactivate the template before archiving it." : "Archive this published template"} onClick={() => void runAction(() => archiveTemplateVersion(token, template.id, version.id), "Template archived.")}>Archive</button>}
+          {version?.status === "PUBLISHED" && <button type="button" className="templates-secondary-button template-archive-button" disabled={busy || template.is_active} title={template.is_active ? "Deactivate the template before archiving it." : "Archive the currently published version"} onClick={() => void runAction(() => archiveTemplateVersion(token, template.id, version.id), "Published template version archived.")}>Archive</button>}
         </div>
       </section>
       {version && <div className="template-view-grid">
