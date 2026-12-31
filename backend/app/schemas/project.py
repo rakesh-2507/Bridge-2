@@ -395,3 +395,41 @@ class ProjectLifecycleAuditResponse(BaseModel):
     occurred_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class ProjectFolderScheduleInput(BaseModel):
+    project_folder_id: UUID
+    duration_days: int = Field(ge=1, le=3650)
+    planned_start_date: date | None = None
+
+
+class ProjectScheduleDependencyInput(BaseModel):
+    predecessor_folder_id: UUID
+    successor_folder_id: UUID
+    dependency_type: str = Field(default="FS", pattern="^FS$")
+    lag_days: int = Field(default=0, ge=0, le=3650)
+
+
+class ProjectScheduleUpdate(BaseModel):
+    folders: list[ProjectFolderScheduleInput] = Field(min_length=1, max_length=500)
+    dependencies: list[ProjectScheduleDependencyInput] = Field(default_factory=list, max_length=2000)
+
+    @field_validator("folders")
+    @classmethod
+    def validate_unique_folders(cls, value: list[ProjectFolderScheduleInput]) -> list[ProjectFolderScheduleInput]:
+        ids = [item.project_folder_id for item in value]
+        if len(ids) != len(set(ids)):
+            raise ValueError("A folder can only be scheduled once")
+        return value
+
+    @field_validator("dependencies")
+    @classmethod
+    def validate_unique_dependencies(
+        cls, value: list[ProjectScheduleDependencyInput]
+    ) -> list[ProjectScheduleDependencyInput]:
+        pairs = [(item.predecessor_folder_id, item.successor_folder_id) for item in value]
+        if len(pairs) != len(set(pairs)):
+            raise ValueError("A dependency can only be configured once")
+        if any(predecessor == successor for predecessor, successor in pairs):
+            raise ValueError("A folder cannot depend on itself")
+        return value
