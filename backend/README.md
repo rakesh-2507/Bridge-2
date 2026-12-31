@@ -62,13 +62,13 @@ scheduled event is deduplicated by its resource and due-date occurrence.
 From the backend directory:
 
 ```powershell
-.\\.venv\\Scripts\\python.exe -m app.commands.run_notification_maintenance
+.\.venv\Scripts\python.exe -m app.commands.run_notification_maintenance
 ```
 
 Add a separate daily Windows Task Scheduler task (or add this command to the existing
 daily maintenance runner):
 
-- **Program/script:** the full path to `backend\\.venv\\Scripts\\python.exe`
+- **Program/script:** the full path to `backend\.venv\Scripts\python.exe`
 - **Add arguments:** `-m app.commands.run_notification_maintenance`
 - **Start in:** the full path to the `backend` directory
 
