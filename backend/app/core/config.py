@@ -8,6 +8,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     app_name: str = "Bridge 2.0 API"
     app_env: str = "development"
+    enable_dev_notification_seed: bool = False
     api_v1_prefix: str = "/api/v1"
 
     database_url: str = "postgresql+psycopg://bridge2:bridge2@localhost:5432/bridge2"
