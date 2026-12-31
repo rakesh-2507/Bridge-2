@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { FormEvent } from "react";
 import { NavLink, Route, Routes, useLocation } from "react-router-dom";
-import { apiBaseUrl, getProjects, login, logout, refreshSession, type Project, type User } from "./api";
+import { apiBaseUrl, getProjects, getNotifications, getUnreadNotificationCount, markNotificationRead, markAllNotificationsRead, login, logout, refreshSession, type NotificationItem, type Project, type User } from "./api";
 
 const navigation = [
   { label: "Overview", path: "/", icon: "⌂" },
@@ -51,6 +51,10 @@ function LoginScreen({ onLogin }: { onLogin: (email: string, password: string) =
   );
 }
 
+function PageContext({ title }: { title: string }) {
+  return <div className="page-context">Workspace <span>/</span> <strong>{title}</strong></div>;
+}
+
 function StatusPill({ status }: { status: string }) {
   return <span className={`status-pill status-${status.toLowerCase()}`}>{status.replaceAll("_", " ")}</span>;
 }
@@ -72,6 +76,7 @@ function ProjectCard({ project }: { project: Project }) {
 function ProjectsPage({ projects, loading, error, onRetry }: { projects: Project[]; loading: boolean; error: string; onRetry: () => void }) {
   return (
     <section className="page">
+      <PageContext title="Projects" />
       <div className="page-heading"><div><div className="eyebrow">DELIVERY WORKSPACE</div><h1>Projects</h1><p className="muted">Track project status, ownership and delivery progress.</p></div><div className="heading-count">{projects.length} projects</div></div>
       {error && <div className="error-banner">{error} <button className="text-button" onClick={onRetry}>Retry</button></div>}
       {loading ? <div className="loading-state">Loading projects…</div> : projects.length ? <div className="project-grid">{projects.map(project => <ProjectCard key={project.id} project={project} />)}</div> : !error && <div className="empty-state"><div className="empty-icon">▦</div><h2>No projects yet</h2><p>Projects you can access will appear here.</p></div>}
@@ -86,6 +91,7 @@ function OverviewPage({ user, projects, loading }: { user: User; projects: Proje
   const recent = projects.slice(0, 3);
   return (
     <section className="page">
+      <PageContext title="Overview" />
       <div className="page-heading"><div><div className="eyebrow">YOUR WORKSPACE</div><h1>Good to see you, {user.full_name.split(" ")[0]}</h1><p className="muted">Here’s the current delivery snapshot across the projects you can access.</p></div><StatusPill status="CONNECTED" /></div>
       <div className="metric-grid">
         <div className="metric-card"><span>All projects</span><strong>{loading ? "—" : projects.length}</strong><small>Projects in your workspace</small></div>
@@ -100,7 +106,7 @@ function OverviewPage({ user, projects, loading }: { user: User; projects: Proje
 }
 
 function PlaceholderPage({ title }: { title: string }) {
-  return <section className="page"><div className="eyebrow">BRIDGE WORKSPACE</div><h1>{title}</h1><p className="muted">This module will be connected to its API in the next frontend delivery phase.</p><div className="empty-state"><div className="empty-icon">✦</div><h2>{title} workspace</h2><p>We’re building this module next.</p></div></section>;
+  return <section className="page"><PageContext title={title} /><div className="eyebrow">BRIDGE WORKSPACE</div><h1>{title}</h1><p className="muted">This module will be connected to its API in the next frontend delivery phase.</p><div className="empty-state"><div className="empty-icon">✦</div><h2>{title} workspace</h2><p>We’re building this module next.</p></div></section>;
 }
 
 export default function App() {
@@ -110,6 +116,10 @@ export default function App() {
   const [loading, setLoading] = useState(true);
   const [projectsError, setProjectsError] = useState("");
   const [booting, setBooting] = useState(true);
+  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [unreadCount, setUnreadCount] = useState(0);
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [notificationsError, setNotificationsError] = useState("");
   const location = useLocation();
 
   const acceptSession = useCallback((session: { access_token: string; user: User }) => {
@@ -140,15 +150,52 @@ export default function App() {
     return () => { active = false; };
   }, [acceptSession]);
 
+  const loadNotifications = useCallback(async (accessToken: string) => {
+    try {
+      const [result, unread] = await Promise.all([
+        getNotifications(accessToken),
+        getUnreadNotificationCount(accessToken),
+      ]);
+      setNotifications(result.items);
+      setUnreadCount(unread);
+      setNotificationsError("");
+    } catch (reason) {
+      setNotificationsError(reason instanceof Error ? reason.message : "Could not load notifications");
+    }
+  }, []);
+
   useEffect(() => {
     if (!token) return;
     setBooting(false);
     void loadWorkspace(token);
-  }, [token, loadWorkspace]);
+    void loadNotifications(token);
+  }, [token, loadWorkspace, loadNotifications]);
 
   async function handleLogin(email: string, password: string) {
     const session = await login(email, password);
     acceptSession(session);
+  }
+
+  async function handleNotificationClick(item: NotificationItem) {
+    if (!item.is_read) {
+      try {
+        await markNotificationRead(token, item.id);
+        setNotifications(current => current.map(notification => notification.id === item.id ? { ...notification, is_read: true } : notification));
+        setUnreadCount(count => Math.max(0, count - 1));
+      } catch (reason) {
+        setNotificationsError(reason instanceof Error ? reason.message : "Could not update notification");
+      }
+    }
+  }
+
+  async function handleMarkAllRead() {
+    try {
+      await markAllNotificationsRead(token);
+      setNotifications(current => current.map(item => ({ ...item, is_read: true })));
+      setUnreadCount(0);
+    } catch (reason) {
+      setNotificationsError(reason instanceof Error ? reason.message : "Could not update notifications");
+    }
   }
 
   async function handleLogout() {
@@ -158,6 +205,9 @@ export default function App() {
     setToken("");
     setUser(null);
     setProjects([]);
+    setNotifications([]);
+    setUnreadCount(0);
+    setNotificationsOpen(false);
   }
 
   const pageTitle = useMemo(() => navigation.find(item => item.path === location.pathname)?.label || "Workspace", [location.pathname]);
@@ -167,7 +217,7 @@ export default function App() {
 
   return (
     <div className="app-shell">
-      <header className="topbar"><div className="topbar-left"><div className="brand topbar-brand" title="Bridge 2.0"><div className="brand-mark">B</div></div><div className="breadcrumb">Workspace <span>/</span> <strong>{pageTitle}</strong></div></div><div className="topbar-right"><span className="status-dot" /> Connected <span className="topbar-divider" /> {user.email}</div></header>
+      <header className="topbar"><div className="topbar-left"><div className="brand topbar-brand" title="Bridge 2.0"><div className="brand-mark">B</div></div></div><div className="topbar-right"><div className="notification-wrap"><button className={"notification-button" + (notificationsOpen ? " is-open" : "")} onClick={() => { const next = !notificationsOpen; setNotificationsOpen(next); if (next) void loadNotifications(token); }} title="Notifications" aria-label={`Notifications, ${unreadCount} unread`} aria-expanded={notificationsOpen}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4" /></svg>{unreadCount > 0 && <span className="notification-count">{unreadCount > 99 ? "99+" : unreadCount}</span>}</button>{notificationsOpen && <div className="notification-panel"><div className="notification-panel-head"><strong>Notifications</strong>{unreadCount > 0 && <button onClick={() => void handleMarkAllRead()}>Mark all read</button>}</div>{notificationsError && <p className="notification-error">{notificationsError}</p>}{notifications.length ? <div className="notification-list">{notifications.map(item => <button key={item.id} className={"notification-item" + (item.is_read ? "" : " unread")} onClick={() => void handleNotificationClick(item)}><span className="notification-item-title">{item.title}</span><span className="notification-item-message">{item.message}</span><time>{new Date(item.created_at).toLocaleString()}</time></button>)}</div> : !notificationsError && <div className="notification-empty">You’re all caught up.</div>}</div>}</div><span className="status-dot" /> <span>Connected</span><span className="topbar-divider" /><span className="topbar-email">{user.email}</span></div></header>
       <div className="workspace-body">
         <aside className="sidebar" aria-label="Main navigation">
           <nav aria-label="Workspace">{navigation.map(item => <NavLink key={item.path} to={item.path} end={item.path === "/"} title={item.label} aria-label={item.label} className={({ isActive }) => "nav-link" + (isActive ? " active" : "")}><span className="nav-icon" aria-hidden="true">{item.icon}</span><span className="nav-text">{item.label}</span></NavLink>)}</nav>
