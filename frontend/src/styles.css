@@ -124,3 +124,13 @@
 .project-role-assignment-list small{font-size:8px;color:#999}
 .project-role-assignment-list>div>span{padding:5px 8px;border-radius:10px;background:#fff2e9;color:#b85c20;font-size:8px;font-weight:750}
 @media(max-width:600px){.project-role-assignment-form{grid-template-columns:1fr}.project-role-assignment-form button{height:34px}}
+
+.dashboard-project-controls{display:flex;align-items:center;gap:10px;min-width:0}
+.dashboard-project-search,.dashboard-status-filter{height:38px;border:1px solid var(--line);border-radius:8px;background:#fff;color:#444;font-size:11px;outline:none}
+.dashboard-project-search{width:min(280px,32vw);padding:0 12px}
+.dashboard-project-search::placeholder{color:#aaa}
+.dashboard-project-search:focus,.dashboard-status-filter:focus,.dashboard-work-project-filter select:focus{border-color:var(--orange);box-shadow:0 0 0 3px #f477211a}
+.dashboard-status-filter{min-width:145px;padding:0 30px 0 11px}
+.dashboard-work-project-filter{display:flex;align-items:center;gap:8px;color:#777;font-size:10px;font-weight:600}
+.dashboard-work-project-filter select{height:32px;max-width:190px;min-width:0;padding:0 26px 0 9px;border:1px solid var(--line);border-radius:7px;background:#fff;color:#555;font:inherit}
+@media(max-width:600px){.dashboard-project-controls{width:100%;flex-wrap:wrap}.dashboard-project-search{width:auto;flex:1 1 170px}.dashboard-status-filter{flex:1 1 135px;min-width:0}.dashboard-work-project-filter{width:100%;justify-content:space-between}.dashboard-work-project-filter select{flex:1;max-width:none}}
