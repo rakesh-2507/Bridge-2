@@ -132,7 +132,6 @@ def _member_folder_access(
         project is None
         or folder is None
         or member is None
-        or not _has_role(db, user.id, "PROJECT_MEMBER")
     ):
         raise HTTPException(status_code=404, detail="Folder not found")
 
@@ -514,7 +513,7 @@ def create_project(
     ):
         raise HTTPException(
             status_code=422,
-            detail="Coordinator must be an active organization user with the COORDINATOR role",
+            detail="Coordinator must be an active organization user",
         )
     if db.scalar(select(Project.id).where(Project.project_code == body.project_code)):
         raise HTTPException(status_code=409, detail="Project code already exists")
@@ -635,11 +634,10 @@ def replace_project_coordinator(
     if (
         replacement_user is None
         or not replacement_user.is_active
-        or not _has_role(db, coordinator_id, "COORDINATOR")
     ):
         raise HTTPException(
             status_code=422,
-            detail="Replacement must be an active organization user with the COORDINATOR role",
+            detail="Replacement must be an active organization user",
         )
     current = db.scalar(
         select(ProjectCoordinatorAssignment).where(
@@ -1285,8 +1283,6 @@ def remove_project_member(
                 select(FolderAssignment)
                 .join(ProjectMember, ProjectMember.id == FolderAssignment.project_member_id)
                 .join(User, User.id == ProjectMember.user_id)
-                .join(UserSystemRole, UserSystemRole.user_id == User.id)
-                .join(SystemRole, SystemRole.id == UserSystemRole.role_id)
                 .where(
                     FolderAssignment.project_id == project.id,
                     FolderAssignment.project_folder_id == folder_uuid,
@@ -1295,7 +1291,6 @@ def remove_project_member(
                     FolderAssignment.is_key_person.is_(False),
                     ProjectMember.status == "ACTIVE",
                     User.is_active.is_(True),
-                    SystemRole.code == "PROJECT_MEMBER",
                 )
                 .with_for_update()
             )
@@ -1460,14 +1455,11 @@ def assign_member_to_folder(
     member = db.scalar(
         select(ProjectMember)
         .join(User, User.id == ProjectMember.user_id)
-        .join(UserSystemRole, UserSystemRole.user_id == User.id)
-        .join(SystemRole, SystemRole.id == UserSystemRole.role_id)
         .where(
             ProjectMember.id == member_id,
             ProjectMember.project_id == project.id,
             ProjectMember.status == "ACTIVE",
             User.is_active.is_(True),
-            SystemRole.code == "PROJECT_MEMBER",
         )
     )
     if member is None:
