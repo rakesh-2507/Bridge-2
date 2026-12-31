@@ -2515,3 +2515,105 @@ def test_notification_retention_purges_only_expired_rows_in_batches(api_data) ->
     assert deleted == 1
     assert db.get(Notification, expired_id) is None
     assert db.get(Notification, recent_id) is not None
+
+
+def test_scheduled_notification_jobs_are_idempotent_and_cover_deadlines(api_data) -> None:
+    from app.models.project import Project, ProjectCoordinatorAssignment
+    from app.services.notification_jobs import run_notification_maintenance
+
+    _client, db, data = api_data
+    today = datetime.now(UTC).date()
+    project = Project(
+        project_code="NOTIFY-JOB-001",
+        name="Notification Job Project",
+        template_version_id=data["template_version"].id,
+        start_date=today - timedelta(days=10),
+        calculated_end_date=today - timedelta(days=1),
+        status="ACTIVE",
+        created_by=data["admin"].id,
+    )
+    db.add(project)
+    db.flush()
+    member = ProjectMember(
+        project_id=project.id,
+        user_id=data["member"].id,
+        status="ACTIVE",
+    )
+    folder = ProjectFolder(
+        project_id=project.id,
+        template_version_id=project.template_version_id,
+        name="Overdue Root",
+        folder_source="TEMPLATE",
+        template_folder_id=data["template_folder"].id,
+        created_by=data["admin"].id,
+    )
+    db.add_all([
+        member,
+        folder,
+        ProjectCoordinatorAssignment(
+            project_id=project.id,
+            coordinator_user_id=data["coordinator"].id,
+            assigned_by=data["admin"].id,
+            is_active=True,
+        ),
+    ])
+    db.flush()
+    db.add_all([
+        FolderSchedule(
+            project_id=project.id,
+            project_folder_id=folder.id,
+            folder_source="TEMPLATE",
+            planned_start_date=today - timedelta(days=10),
+            planned_end_date=today - timedelta(days=1),
+            duration_days=5,
+            progress_percentage=50,
+        ),
+        FolderAssignment(
+            project_id=project.id,
+            project_folder_id=folder.id,
+            project_member_id=member.id,
+            assigned_by=data["coordinator"].id,
+            status="ACTIVE",
+            is_key_person=True,
+        ),
+    ])
+    db.commit()
+
+    first = run_notification_maintenance(db, now=datetime.now(UTC))
+    db.commit()
+    second = run_notification_maintenance(db, now=datetime.now(UTC))
+    db.commit()
+
+    assert first.folder_overdue_recipients == 2
+    assert first.project_end_date_recipients == 1
+    assert second.folder_overdue_recipients == 2
+    assert second.project_end_date_recipients == 1
+    notices = db.scalars(
+        select(Notification).where(Notification.project_id == project.id)
+    ).all()
+    assert {notice.event_type for notice in notices} == {
+        "FOLDER_OVERDUE",
+        "PROJECT_END_DATE_REACHED",
+    }
+    assert len(notices) == 3
+    project_notice = next(
+        notice for notice in notices if notice.event_type == "PROJECT_END_DATE_REACHED"
+    )
+    assert "Overdue Root (50%, delay: NONE)" in project_notice.message
+
+
+def test_notification_maintenance_command_returns_success(monkeypatch) -> None:
+    from app.commands import run_notification_maintenance as command
+    from app.services.notification_jobs import NotificationMaintenanceResult
+
+    monkeypatch.setattr(
+        command,
+        "run_maintenance",
+        lambda **_kwargs: NotificationMaintenanceResult(
+            folder_overdue_recipients=2,
+            project_end_date_recipients=1,
+            purged_notifications=4,
+        ),
+    )
+
+    assert command.main() == 0
