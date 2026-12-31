@@ -162,3 +162,23 @@
   .folder-tree-indent{width:0!important}
   .folder-tree-node.is-nested>.folder-entry .folder-assignment-manager{padding-left:12px}
 }
+
+
+.project-card-actions{display:flex;align-items:center;justify-content:flex-end;margin-top:15px;padding-top:11px;border-top:1px solid #f3efec}
+.project-delete-trigger{display:inline-flex;align-items:center;gap:6px;border:0;background:transparent;color:#b75b50;font-size:10px;font-weight:700;cursor:pointer;padding:5px 7px;border-radius:6px}
+.project-delete-trigger:hover{background:#fff1ef;color:#a83f35}
+.project-delete-trigger:disabled{opacity:.55;cursor:wait}
+.project-delete-pending{font-size:10px;color:#999}
+.project-delete-backdrop{position:fixed;inset:0;z-index:100;display:grid;place-items:center;padding:20px;background:#20160f66;backdrop-filter:blur(2px)}
+.project-delete-dialog{width:min(440px,100%);padding:25px;background:#fff;border:1px solid var(--line);border-radius:15px;box-shadow:0 20px 70px #1f130f30}
+.project-delete-icon{width:37px;height:37px;display:grid;place-items:center;border-radius:11px;background:#fff0ee;color:#bd5148;font-size:19px;font-weight:800}
+.project-delete-dialog h2{margin:15px 0 8px;font-size:18px;letter-spacing:-.3px}
+.project-delete-dialog p{margin:0;color:#68615d;font-size:12px;line-height:1.65}
+.project-delete-dialog .project-delete-note{margin-top:10px;color:#9a7772;font-size:11px}
+.project-delete-dialog-actions{display:flex;justify-content:flex-end;gap:9px;margin-top:22px}
+.project-delete-dialog-actions button{min-height:36px;padding:0 13px;border-radius:7px;font-size:10px;font-weight:750;cursor:pointer}
+.project-delete-dialog-actions button:disabled{opacity:.55;cursor:wait}
+.secondary-button{border:1px solid var(--line);background:#fff;color:#666}
+.danger-button{border:1px solid #b84d43;background:#b84d43;color:#fff}
+.danger-button:hover{background:#a63e35}
+@media(max-width:600px){.project-delete-dialog{padding:20px}.project-delete-dialog-actions{flex-direction:column-reverse}.project-delete-dialog-actions button{width:100%}}
