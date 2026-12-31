@@ -71,7 +71,13 @@ export function saveProjectSchedule(
     folders: Array<{ project_folder_id: string; duration_days: number; planned_start_date: string }>;
     dependencies: ProjectScheduleDependency[];
   },
-): Promise<ProjectScheduleData> {
+): Promise<{
+  project_id: string;
+  project_start_date: string;
+  calculated_end_date: string;
+  folders: Array<{ project_folder_id: string; duration_days: number; planned_start_date: string; planned_end_date: string }>;
+  dependencies: ProjectScheduleDependency[];
+}> {
   return projectRequest(token, projectId, "/schedule", {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
