@@ -1,0 +1,114 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useNavigate, useParams } from "react-router-dom";
+import PageContext from "../../../shared/components/PageContext";
+import { archiveTemplateVersion, getTemplateVersion, getTemplates, setTemplateActive, type ProjectTemplate, type TemplateFolder, type TemplateVersionDetail } from "../api/templatesApi";
+import "./TemplatesPage.css";
+
+function getFolderDepths(folders: TemplateFolder[]) {
+  const byId = new Map(folders.map(folder => [folder.id, folder]));
+  const depths = new Map<string, number>();
+  folders.forEach(folder => {
+    let depth = 0;
+    let parentId = folder.parent_folder_id;
+    const seen = new Set<string>([folder.id]);
+    while (parentId && byId.has(parentId) && !seen.has(parentId)) {
+      seen.add(parentId);
+      depth += 1;
+      parentId = byId.get(parentId)?.parent_folder_id ?? null;
+    }
+    depths.set(folder.id, depth);
+  });
+  return depths;
+}
+
+export default function TemplateViewPage({ token }: { token: string }) {
+  const { templateId = "" } = useParams();
+  const navigate = useNavigate();
+  const [template, setTemplate] = useState<ProjectTemplate | null>(null);
+  const [version, setVersion] = useState<TemplateVersionDetail | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const depths = useMemo(() => getFolderDepths(version?.folders ?? []), [version]);
+
+  const reload = useCallback(async () => {
+    const items = await getTemplates(token);
+    const current = items.find(item => item.id === templateId) ?? null;
+    if (!current) throw new Error("Template not found.");
+    setTemplate(current);
+    const selected = current.versions.find(item => item.status === "DRAFT")
+      ?? current.versions.find(item => item.status === "PUBLISHED")
+      ?? current.versions[0];
+    setVersion(selected ? await getTemplateVersion(token, current.id, selected.id) : null);
+  }, [templateId, token]);
+
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    reload()
+      .catch(cause => { if (active) setError(cause instanceof Error ? cause.message : "Could not load template"); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [reload]);
+
+  async function runAction(action: () => Promise<unknown>, message: string) {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      await action();
+      await reload();
+      setNotice(message);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "The operation could not be completed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (loading) return <section className="page templates-page"><PageContext title="Template" /><div className="loading-state">Loading template…</div></section>;
+  if (!template) return <section className="page templates-page"><PageContext title="Template" /><div className="error-banner">{error || "Template not found."}<button className="text-button" type="button" onClick={() => navigate("/templates")}>Back to templates</button></div></section>;
+
+  return (
+    <section className="page templates-page">
+      <PageContext title="Templates" />
+      <button type="button" className="back-link" onClick={() => navigate("/templates")}>← Back to templates</button>
+      {error && <div className="error-banner">{error}</div>}
+      {notice && <div className="templates-notice">{notice}</div>}
+      <section className="dashboard-panel template-view-header">
+        <div className="template-view-heading">
+          <div><div className="eyebrow">PROJECT BLUEPRINT</div><h1>{template.name}</h1><p className="muted">{template.description || "No description provided."}</p></div>
+          <span className={"template-state " + (template.is_active ? "active" : "inactive")}>{template.is_active ? "Active" : "Inactive"}</span>
+        </div>
+        <div className="template-view-actions">
+          <span className="template-version-summary">{version?.status === "DRAFT" ? "Draft setup" : version?.status === "ARCHIVED" ? "Archived template" : "Published template"}</span>
+          <button type="button" className="templates-secondary-button" disabled={busy} onClick={() => void runAction(() => setTemplateActive(token, template.id, !template.is_active), template.is_active ? "Template deactivated." : "Template activated.")}>{template.is_active ? "Deactivate" : "Activate"}</button>
+          {version?.status === "PUBLISHED" && <button type="button" className="templates-secondary-button template-archive-button" disabled={busy || template.is_active} title={template.is_active ? "Deactivate the template before archiving it." : "Archive this published template"} onClick={() => void runAction(() => archiveTemplateVersion(token, template.id, version.id), "Template archived.")}>Archive</button>}
+        </div>
+      </section>
+      {version && <div className="template-view-grid">
+        <section className="dashboard-panel template-view-folders">
+          <div className="dashboard-panel-heading"><div><h2>Folder hierarchy</h2><p>{version.folders.length} folders · {version.work_roles.length} work roles</p></div></div>
+          {version.folders.length ? <div className="template-folder-tree">
+            {version.folders.map(folder => {
+              const depth = depths.get(folder.id) ?? 0;
+              const hasChildren = version.folders.some(item => item.parent_folder_id === folder.id);
+              return <article key={folder.id} className={"template-tree-row template-tree-card " + (depth ? "is-child" : "is-parent")} style={{ "--folder-depth": depth } as React.CSSProperties}>
+                <span className="template-tree-branch">{depth ? "↳" : "▰"}</span>
+                <div className="template-tree-details"><strong>{folder.name}</strong><small>{folder.description || (depth ? "Subfolder" : "Top-level folder")}</small></div>
+                <span className="template-tree-kind">{depth ? "Subfolder" : "Parent folder"}</span>
+                {hasChildren && <span className="template-tree-count">Contains subfolders</span>}
+                <div className="template-folder-tags">{folder.required_roles.map(item => <span key={item.work_role_id}>{version.work_roles.find(role => role.id === item.work_role_id)?.name ?? "Work role"} · {item.is_required ? "Required" : "Optional"}</span>)}</div>
+              </article>;
+            })}
+          </div> : <div className="panel-empty">No folders are defined in this template.</div>}
+        </section>
+        <section className="dashboard-panel template-view-roles">
+          <div className="dashboard-panel-heading"><div><h2>Work roles</h2><p>Responsibilities mapped to folders</p></div></div>
+          {version.work_roles.length ? <div className="template-role-list">{version.work_roles.map(role => <div key={role.id}><strong>{role.name}</strong><small>{role.description || "No description provided."}</small></div>)}</div> : <div className="panel-empty">No work roles defined.</div>}
+        </section>
+      </div>}
+    </section>
+  );
+}
