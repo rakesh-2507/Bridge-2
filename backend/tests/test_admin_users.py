@@ -138,7 +138,7 @@ def test_admin_user_creation_rejects_duplicate_email(
     assert response.status_code == 409
 
 
-def test_admin_user_creation_rejects_unknown_role(
+def test_admin_user_creation_rejects_system_role_assignment(
     client: TestClient, admin_user: User
 ) -> None:
     response = client.post(
@@ -148,7 +148,7 @@ def test_admin_user_creation_rejects_unknown_role(
             "full_name": "Invalid Role",
             "email": "invalid-role@example.test",
             "password": "Initial-Password-42",
-            "system_roles": ["KEY_PERSON"],
+            "system_roles": ["ADMIN"],
         },
     )
     assert response.status_code == 422
