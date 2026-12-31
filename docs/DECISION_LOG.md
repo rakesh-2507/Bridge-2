@@ -56,6 +56,8 @@ This file records decisions confirmed during requirements and design discussions
 | D-047 | In-app notification retention | Retain in-app notification records for one year from `created_at`, then permanently delete expired notification rows through an idempotent scheduled cleanup job. This does not delete or shorten retention of audit logs, project activity/history, documents, or other business records. | Confirmed |
 | D-048 | Notifications after membership removal | Preserve existing notifications in the removed member's own notification history. Clicking a project-related notification never restores membership or access; the destination resource must enforce current authorization. D-047 one-year retention still applies. | Confirmed |
 
+| D-049 | Membership leave/rejoin | Project Members submit mandatory-reason leave or rejoin requests; the assigned Coordinator reviews and approves/rejects them. Pending requests may be withdrawn. Leave approval ends the existing membership and assignments only after required Key Person replacements are appointed; rejection/withdrawal changes no membership access. Rejoin approval creates a new membership cycle with no restored roles, folder assignments or Key Person designation. Rejoin requests are allowed only for ACTIVE or ON_HOLD projects; terminal projects must be reopened first. | Confirmed |
+
 ## Open design items
 
 - Finalize Phase 2 schema and constraints during implementation review.
