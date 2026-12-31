@@ -254,6 +254,7 @@ def test_roleless_users_can_be_project_coordinator_and_member(api_data) -> None:
     )
     assert assigned.status_code == 201, assigned.text
 
+    configure_project_test_schedules(db, uuid.UUID(project_id))
     activated = client.post(f"/api/v1/projects/{project_id}/activate", headers=coordinator_headers)
     assert activated.status_code == 200, activated.text
 
@@ -1950,6 +1951,7 @@ def test_project_cancellation_is_authorized_audited_and_read_only(api_data) -> N
         json={"reason": "    "},
     )
     assert blank.status_code == 422
+    configure_project_test_schedules(db, uuid.UUID(project_id))
     cancelled = client.post(
         f"/api/v1/projects/{project_id}/cancel",
         headers=coordinator_headers,
@@ -2386,6 +2388,7 @@ def test_only_exact_key_person_can_update_official_folder_progress(api_data) -> 
         },
     )
     assert role.status_code == 201, role.text
+    configure_project_test_schedules(db, uuid.UUID(project_id))
     activated = client.post(f"/api/v1/projects/{project_id}/activate", headers=coordinator_headers)
     assert activated.status_code == 200, activated.text
     project_detail = client.get(f"/api/v1/projects/{project_id}", headers=admin_headers)
@@ -2868,6 +2871,7 @@ def test_project_reopen_supports_reset_and_preserve_progress(api_data) -> None:
         json={"user_id": str(data["member"].id)},
     )
     assert added_member.status_code == 201, added_member.text
+    configure_project_test_schedules(db, project_id)
     cancelled = client.post(
         f"/api/v1/projects/{project_id}/cancel",
         headers=coordinator_headers,
