@@ -119,6 +119,14 @@ export default function TemplatesPage({ token }: { token: string }) {
     }
   }
 
+  function handleSelectTemplate(template: ProjectTemplate) {
+    setSelectedTemplateId(template.id);
+    const nextVersion = template.versions.find(item => item.status === "DRAFT")
+      ?? template.versions.find(item => item.status === "PUBLISHED")
+      ?? template.versions[0];
+    setSelectedVersionId(nextVersion?.id ?? "");
+  }
+
   async function handleCreateTemplate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setBusy(true);
@@ -260,7 +268,7 @@ export default function TemplatesPage({ token }: { token: string }) {
         <div className="templates-workspace">
           <aside className="dashboard-panel templates-sidebar">
             <div className="dashboard-panel-heading"><div><h2>Template library</h2><p>{templates.length} templates</p></div></div>
-            <div className="templates-library-list">{templates.map(template => <button key={template.id} type="button" className={selectedTemplateId === template.id ? "template-library-item selected" : "template-library-item"} onClick={() => setSelectedTemplateId(template.id)}><span><strong>{template.name}</strong><small>{template.versions.length} versions · {template.is_active ? "Available" : "Inactive"}</small></span><span className="template-library-arrow">›</span></button>)}</div>
+            <div className="templates-library-list">{templates.map(template => <button key={template.id} type="button" className={selectedTemplateId === template.id ? "template-library-item selected" : "template-library-item"} onClick={() => handleSelectTemplate(template)}><span><strong>{template.name}</strong><small>{template.versions.length} versions · {template.is_active ? "Available" : "Inactive"}</small></span><span className="template-library-arrow">›</span></button>)}</div>
           </aside>
 
           <div className="templates-editor">
