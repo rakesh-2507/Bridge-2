@@ -15,14 +15,6 @@ async function readError(response: Response): Promise<string> {
   return `Request failed (${response.status})`;
 }
 
-export async function getProjects(token: string): Promise<Project[]> {
-  const response = await fetch(`${apiBaseUrl()}${API_PREFIX}/projects`, {
-    headers: { Authorization: `Bearer ${token}` },
-  });
-  if (!response.ok) throw new Error(await readError(response));
-  return response.json() as Promise<Project[]>;
-}
-
 async function projectRequest<T>(token: string, projectId: string, path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`${apiBaseUrl()}${API_PREFIX}/projects/${projectId}${path}`, {
     ...init,
@@ -32,30 +24,20 @@ async function projectRequest<T>(token: string, projectId: string, path: string,
   return response.json() as Promise<T>;
 }
 
-export async function getProjectFolders(token: string, projectId: string): Promise<ProjectFolder[]> {
-  const response = await fetch(`${API_BASE}${API_PREFIX}/projects/${projectId}/folders`, {
+export async function getProjects(token: string): Promise<Project[]> {
+  const response = await fetch(`${apiBaseUrl()}${API_PREFIX}/projects`, {
     headers: { Authorization: `Bearer ${token}` },
   });
   if (!response.ok) throw new Error(await readError(response));
-  return response.json() as Promise<ProjectFolder[]>;
+  return response.json() as Promise<Project[]>;
 }
 
-export async function getProjectDocuments(token: string, projectId: string): Promise<ProjectDocument[]> {
-  const response = await fetch(`${API_BASE}${API_PREFIX}/projects/${projectId}/documents`, {
-    headers: { Authorization: `Bearer ${token}` },
-  });
-  if (!response.ok) throw new Error(await readError(response));
-  return response.json() as Promise<ProjectDocument[]>;
+export function getProjectFolders(token: string, projectId: string): Promise<ProjectFolder[]> {
+  return projectRequest(token, projectId, "/folders");
 }
 
-
-async function projectRequest<T>(token: string, projectId: string, path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(`${API_BASE}${API_PREFIX}/projects/${projectId}${path}`, {
-    ...init,
-    headers: { Authorization: `Bearer ${token}`, ...(init?.headers ?? {}) },
-  });
-  if (!response.ok) throw new Error(await readError(response));
-  return response.json() as Promise<T>;
+export function getProjectDocuments(token: string, projectId: string): Promise<ProjectDocument[]> {
+  return projectRequest(token, projectId, "/documents");
 }
 
 export function getProjectMembers(token: string, projectId: string): Promise<ProjectMember[]> {
@@ -73,7 +55,6 @@ export function addProjectMember(token: string, projectId: string, userId: strin
 export function getMembershipRequests(token: string, projectId: string): Promise<MembershipRequest[]> {
   return projectRequest(token, projectId, "/membership-requests?request_status=PENDING");
 }
-
 
 export function addFolderAssignment(token: string, projectId: string, folderId: string, projectMemberId: string): Promise<FolderAssignment> {
   return projectRequest(token, projectId, `/folders/${folderId}/assignments`, {
