@@ -498,26 +498,22 @@ def test_admin_deactivation_notifies_affected_coordinator_and_replacement(
         select(SystemRole).where(SystemRole.code == "COORDINATOR")
     )
     assert coordinator_role is not None
-    old_coordinator = User(
-        full_name="Old Coordinator",
-        email="old-coordinator@example.test",
-        password_hash=hash_password("Coordinator-Password-42"),
-        is_active=True,
-    )
     replacement_coordinator = User(
         full_name="Replacement Coordinator",
         email="replacement-coordinator@example.test",
         password_hash=hash_password("Replacement-Password-42"),
         is_active=True,
     )
-    test_db.add_all([old_coordinator, replacement_coordinator])
+    test_db.add(replacement_coordinator)
     test_db.flush()
+    # The user being deactivated must hold the Coordinator assignment for
+    # coordinator_replacements to be applied by the lifecycle endpoint.
     test_db.add_all([
-        UserSystemRole(user_id=old_coordinator.id, role_id=coordinator_role.id),
+        UserSystemRole(user_id=departing_user.id, role_id=coordinator_role.id),
         UserSystemRole(user_id=replacement_coordinator.id, role_id=coordinator_role.id),
         ProjectCoordinatorAssignment(
             project_id=folder.project_id,
-            coordinator_user_id=old_coordinator.id,
+            coordinator_user_id=departing_user.id,
             assigned_by=admin_user.id,
             is_active=True,
         ),
