@@ -10,7 +10,7 @@ from sqlalchemy.pool import StaticPool
 
 from app.db.base import Base
 from app.models.document import Document, DocumentVersion
-from app.models.identity import SystemRole, User, UserSystemRole
+from app.models.identity import User
 from app.models.project import (
     FolderAssignment,
     FolderSchedule,
@@ -58,14 +58,6 @@ def setup_data(db: Session) -> dict[str, object]:
     member_user = User(full_name="Member", email="member-setup@example.test", password_hash="x")
     db.add_all([admin, coordinator, member_user])
     db.flush()
-    coordinator_role = SystemRole(code="COORDINATOR", name="Coordinator")
-    member_role = SystemRole(code="PROJECT_MEMBER", name="Project Member")
-    db.add_all([coordinator_role, member_role])
-    db.flush()
-    db.add_all([
-        UserSystemRole(user_id=coordinator.id, role_id=coordinator_role.id),
-        UserSystemRole(user_id=member_user.id, role_id=member_role.id),
-    ])
     template = ProjectTemplate(name="Build", created_by=admin.id)
     db.add(template)
     db.flush()
