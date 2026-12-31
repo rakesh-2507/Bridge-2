@@ -1,0 +1,151 @@
+import { useCallback, useEffect, useState } from "react";
+import { Link, useParams } from "react-router-dom";
+import type { Project, ProjectFolder, ProjectDocument, ProjectMember, MembershipRequest, User } from "../../../api";
+import { getProjectFolders, getProjectDocuments, getProjectMembers, addProjectMember, getMembershipRequests, decideMembershipRequest } from "../../../api";
+import PageContext from "../../../shared/components/PageContext";
+import StatusPill from "../../../shared/components/StatusPill";
+import { FolderAssignmentManager, MembershipRequestReview } from "../components/ProjectManagementComponents";
+
+export default function ProjectViewPage({ token, projects, projectsLoading, user }: { token: string; projects: Project[]; projectsLoading: boolean; user: User }) {
+  const { projectId = "" } = useParams();
+  const project = projects.find(item => item.id === projectId);
+  const [folders, setFolders] = useState<ProjectFolder[]>([]);
+  const [documents, setDocuments] = useState<ProjectDocument[]>([]);
+  const [members, setMembers] = useState<ProjectMember[]>([]);
+  const [membershipRequests, setMembershipRequests] = useState<MembershipRequest[]>([]);
+  const [newMemberId, setNewMemberId] = useState("");
+  const [memberActionError, setMemberActionError] = useState("");
+  const [memberActionBusy, setMemberActionBusy] = useState(false);
+
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  const loadDetails = useCallback(async () => {
+    if (!projectId) return;
+    setLoading(true);
+    setError("");
+    try {
+      const [folderItems, documentItems] = await Promise.all([
+        getProjectFolders(token, projectId),
+        getProjectDocuments(token, projectId),
+      ]);
+      setFolders(folderItems);
+      setDocuments(documentItems);
+      const [memberItems, requestItems] = await Promise.allSettled([
+        getProjectMembers(token, projectId),
+        getMembershipRequests(token, projectId),
+      ]);
+      setMembers(memberItems.status === "fulfilled" ? memberItems.value : []);
+      setMembershipRequests(requestItems.status === "fulfilled" ? requestItems.value : []);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Could not load project workspace");
+    } finally {
+      setLoading(false);
+    }
+  }, [projectId, token]);
+
+  useEffect(() => { void loadDetails(); }, [loadDetails]);
+
+
+  async function handleAddMember() {
+    const userId = newMemberId.trim();
+    if (!userId) return;
+    setMemberActionBusy(true);
+    setMemberActionError("");
+    try {
+      await addProjectMember(token, projectId, userId);
+      setNewMemberId("");
+      setMembers(await getProjectMembers(token, projectId));
+    } catch (reason) {
+      setMemberActionError(reason instanceof Error ? reason.message : "Could not add project member");
+    } finally {
+      setMemberActionBusy(false);
+    }
+  }
+
+  async function handleMembershipDecision(requestId: string, decision: "APPROVE" | "REJECT", reviewNote?: string, replacements?: Record<string, string>) {
+    setMemberActionBusy(true);
+    setMemberActionError("");
+    try {
+      await decideMembershipRequest(token, projectId, requestId, decision, reviewNote, replacements);
+      setMembershipRequests(await getMembershipRequests(token, projectId));
+      setMembers(await getProjectMembers(token, projectId));
+      setFolders(await getProjectFolders(token, projectId));
+    } catch (reason) {
+      setMemberActionError(reason instanceof Error ? reason.message : "Could not review membership request");
+    } finally {
+      setMemberActionBusy(false);
+    }
+  }
+
+  const folderById = new Map(folders.map(folder => [folder.id, folder]));
+  const folderDepth = (folder: ProjectFolder): number => {
+    let depth = 0;
+    let parentId = folder.parent_folder_id;
+    const visited = new Set<string>([folder.id]);
+    while (parentId && folderById.has(parentId) && !visited.has(parentId)) {
+      visited.add(parentId);
+      depth += 1;
+      parentId = folderById.get(parentId)?.parent_folder_id ?? null;
+    }
+    return depth;
+  };
+  const totalDocuments = documents.length;
+  const activeAssignments = folders.reduce((total, folder) => total + folder.assignments.length, 0);
+
+  if (!project && projectsLoading) return <section className="page"><PageContext title="Project workspace" /><div className="loading-state">Loading project details…</div></section>;
+  if (!project) return <section className="page"><PageContext title="Project workspace" /><div className="error-banner">This project is not available in your current project list. <Link to="/projects">Return to Projects</Link></div></section>;
+
+  return <section className="page">
+    <PageContext title="Projects" />
+    <Link className="back-link" to="/projects">← Back to projects</Link>
+    <div className="project-detail-heading">
+      <div><div className="eyebrow">{project.project_code} · PROJECT WORKSPACE</div><h1>{project.name}</h1><p className="muted">{project.description || "Project overview, folder structure and shared documents."}</p></div>
+      <StatusPill status={project.status} />
+    </div>
+    <div className="project-detail-metrics">
+      <div className="metric-card"><span>Project progress</span><strong>{project.progress_percentage === null ? "—" : `${project.progress_percentage}%`}</strong><small>Calculated from official folder progress</small></div>
+      <div className="metric-card"><span>Planned start</span><strong className="metric-date">{new Date(`${project.start_date}T00:00:00`).toLocaleDateString()}</strong><small>Project baseline</small></div>
+      <div className="metric-card"><span>Planned finish</span><strong className="metric-date">{project.calculated_end_date ? new Date(`${project.calculated_end_date}T00:00:00`).toLocaleDateString() : "Not scheduled"}</strong><small>Current calculated end date</small></div>
+      <div className="metric-card"><span>Documents</span><strong>{loading ? "—" : totalDocuments}</strong><small>{activeAssignments} active folder assignments</small></div>
+    </div>
+    {error && <div className="error-banner">{error} <button className="text-button" onClick={() => void loadDetails()}>Retry</button></div>}
+    {loading ? <div className="loading-state">Loading project workspace…</div> : <div className="project-detail-grid">
+      <section className="dashboard-panel project-folders-panel">
+        <div className="dashboard-panel-heading"><div><h2>Folder structure</h2><p>{folders.length} folders in this project</p></div></div>
+
+        {folders.length ? <div className="folder-table">
+          {folders.map(folder => <div className="folder-entry" key={folder.id}>
+            <div className="folder-row" style={{ paddingLeft: String(12 + folderDepth(folder) * 22) + "px" }}>
+              <span className="folder-symbol">{folder.parent_folder_id ? "↳" : "▰"}</span>
+              <div className="folder-main"><strong>{folder.name}</strong><small>{folder.folder_source === "TEMPLATE" ? "Official folder" : "Project folder"} · {folder.assignments.length} assignment{folder.assignments.length === 1 ? "" : "s"}{folder.assignments.some(item => item.is_key_person) ? " · Key Person assigned" : ""}</small></div>
+              <div className="folder-progress"><strong>{folder.schedule ? String(folder.schedule.progress_percentage) + "%" : "—"}</strong>{folder.schedule && <div className="progress-track"><div className="progress-value" style={{ width: String(folder.schedule.progress_percentage) + "%" }} /></div>}</div>
+            </div>
+            {project.coordinator_user_id === user.id && <FolderAssignmentManager token={token} projectId={projectId} folder={folder} members={members} onChanged={async () => { setFolders(await getProjectFolders(token, projectId)); }} />}
+          </div>)}
+        </div> : <div className="panel-empty">No folders are available in this project.</div>}
+      </section>
+      
+      {project.coordinator_user_id === user.id && <section className="dashboard-panel project-members-panel">
+        <div className="dashboard-panel-heading"><div><h2>Project members</h2><p>{members.length} active members · Coordinator management</p></div></div>
+        <form className="add-member-form" onSubmit={event => { event.preventDefault(); void handleAddMember(); }}>
+          <input aria-label="Organization user ID" value={newMemberId} onChange={event => setNewMemberId(event.target.value)} placeholder="Enter organization user ID" />
+          <button type="submit" disabled={memberActionBusy || !newMemberId.trim()}>{memberActionBusy ? "Please wait…" : "Add member"}</button>
+        </form>
+        {memberActionError && <div className="error-banner">{memberActionError}</div>}
+        {members.length ? <div className="member-list">{members.map(member => <div className="member-row" key={member.id}><span className="member-avatar">{member.user_id.slice(0,1).toUpperCase()}</span><div><strong>{member.user_id}</strong><small>Project member · {member.status.toLowerCase()}</small></div><span className="member-status">{member.status}</span></div>)}</div> : <div className="panel-empty">No active members have been added yet.</div>}
+      </section>}
+      {project.coordinator_user_id === user.id && membershipRequests.length > 0 && <section className="dashboard-panel membership-requests-panel">
+        <div className="dashboard-panel-heading"><div><h2>Membership requests</h2><p>Leave and rejoin requests awaiting review</p></div><span className="approval-count">{membershipRequests.length}</span></div>
+        <div className="member-list">{membershipRequests.map(request => <MembershipRequestReview key={request.id} request={request} folders={folders} members={members} busy={memberActionBusy} onDecision={handleMembershipDecision} />)}</div>
+      </section>}
+<section className="dashboard-panel project-documents-panel">
+        <div className="dashboard-panel-heading"><div><h2>Documents</h2><p>Files shared in accessible project folders</p></div></div>
+        {documents.length ? <div className="document-list">{documents.map(document => {
+          const currentVersion = document.versions.find(version => version.is_current);
+          return <div className="document-row" key={document.id}><span className="document-icon">▤</span><div className="document-main"><strong>{document.display_name}</strong><small>{folderById.get(document.folder_id)?.name ?? "Project folder"} · {currentVersion ? `v${currentVersion.version_number}` : "No version"} · {currentVersion?.scan_status ?? "Unknown scan status"}</small></div><span className={currentVersion?.bytes_available ? "document-state available" : "document-state"}>{currentVersion?.bytes_available ? "Available" : "Unavailable"}</span></div>;
+        })}</div> : <div className="panel-empty">No documents have been uploaded to this project yet.</div>}
+      </section>
+    </div>}
+  </section>;
+}
