@@ -52,6 +52,8 @@ export type ProjectMember = {
   id: string;
   project_id: string;
   user_id: string;
+  full_name: string;
+  email: string;
   status: string;
   removal_reason: string | null;
 };
