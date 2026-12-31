@@ -167,7 +167,7 @@ export default function ProjectViewPage({ token, projects, projectsLoading, user
         <div className="metric-card"><span>Documents</span><strong>{loading ? "—" : totalDocuments}</strong><small>{activeAssignments} active folder assignments</small></div>
       </div>
 
-      {canManageProject && <ProjectLifecyclePanel token={token} project={project} onUpdated={onProjectUpdated} />}
+      {canManageProject && <ProjectLifecyclePanel token={token} project={project} canActivate={isCoordinator} onUpdated={onProjectUpdated} />}
       {error && <div className="error-banner">{error} <button type="button" className="text-button" onClick={() => void loadDetails()}>Retry</button></div>}
 
       {!canManageProject && myMembership && !loading && (
