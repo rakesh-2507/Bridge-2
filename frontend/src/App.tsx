@@ -12,11 +12,12 @@ import ProjectCreatePage from "./features/projects/pages/ProjectCreatePage";
 import OverviewPage from "./features/dashboard/pages/OverviewPage";
 import LoginPage from "./features/auth/pages/LoginPage";
 import UsersPage from "./features/users/pages/UsersPage";
+import TemplatesPage from "./features/templates/pages/TemplatesPage";
 
 const navigation = [
   { label: "Overview", path: "/", icon: "⌂" },
   { label: "Projects", path: "/projects", icon: "▦" },
-  { label: "Templates", path: "/templates", icon: "▤" },
+  { label: "Templates", path: "/templates", icon: "▤", adminOnly: true },
   { label: "Team", path: "/team", icon: "♙", adminOnly: true },
   { label: "Reports", path: "/reports", icon: "▥" },
 ];
@@ -81,7 +82,7 @@ export default function App() {
           <Route path="/projects" element={<ProjectsPage projects={projects} loading={loading} error={projectsError} onRetry={() => void loadWorkspace(token)} isAdmin={user.system_roles.includes("ADMIN")} onCreate={() => navigate("/projects/create")} />} />
           <Route path="/projects/create" element={user.system_roles.includes("ADMIN") ? <ProjectCreatePage token={token} onCreated={async () => { await loadWorkspace(token); }} /> : <PlaceholderPage title="Access restricted" />} />
           <Route path="/projects/:projectId" element={<ProjectViewPage token={token} projects={projects} projectsLoading={loading} user={user} onProjectUpdated={async () => { await loadWorkspace(token); }} />} />
-          <Route path="/templates" element={<PlaceholderPage title="Templates" />} />
+          <Route path="/templates" element={user.system_roles.includes("ADMIN") ? <TemplatesPage token={token} /> : <PlaceholderPage title="Access restricted" />} />
           <Route path="/team" element={user.system_roles.includes("ADMIN") ? <UsersPage token={token} /> : <PlaceholderPage title="Access restricted" />} />
           <Route path="/reports" element={<PlaceholderPage title="Reports" />} />
           <Route path="*" element={<PlaceholderPage title="Page not found" />} />
