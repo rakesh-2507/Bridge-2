@@ -569,9 +569,10 @@ def list_projects(
                 ProjectCoordinatorAssignment.coordinator_user_id == user.id,
                 ProjectCoordinatorAssignment.is_active.is_(True),
             )),
+            # Former members retain project discovery so they can view metadata
+            # and submit a rejoin request. Folder access still requires ACTIVE.
             Project.id.in_(select(ProjectMember.project_id).where(
                 ProjectMember.user_id == user.id,
-                ProjectMember.status == "ACTIVE",
             )),
         ]
         projects = db.scalars(
@@ -602,7 +603,6 @@ def get_project(
         select(ProjectMember.id).where(
             ProjectMember.project_id == project.id,
             ProjectMember.user_id == user.id,
-            ProjectMember.status == "ACTIVE",
         )
     ) is not None
     if not coordinator_access and not member_access:
