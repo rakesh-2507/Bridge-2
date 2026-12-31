@@ -40,7 +40,10 @@ def seed_development_notifications(
     db: Session = Depends(get_db),
 ) -> dict[str, int]:
     """Replace this user's development-only sample notifications."""
-    if settings.app_env.lower() not in {"development", "dev", "test"}:
+    if (
+        not settings.enable_dev_notification_seed
+        or settings.app_env.lower() not in {"development", "dev", "test"}
+    ):
         raise HTTPException(status_code=404, detail="Not found")
 
     seed_prefix = f"dev-seed:{user.id}:"
