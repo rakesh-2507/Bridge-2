@@ -11,12 +11,13 @@ import ProjectViewPage from "./features/projects/pages/ProjectViewPage";
 import ProjectCreatePage from "./features/projects/pages/ProjectCreatePage";
 import OverviewPage from "./features/dashboard/pages/OverviewPage";
 import LoginPage from "./features/auth/pages/LoginPage";
+import UsersPage from "./features/users/pages/UsersPage";
 
 const navigation = [
   { label: "Overview", path: "/", icon: "⌂" },
   { label: "Projects", path: "/projects", icon: "▦" },
   { label: "Templates", path: "/templates", icon: "▤" },
-  { label: "Team", path: "/team", icon: "♙" },
+  { label: "Team", path: "/team", icon: "♙", adminOnly: true },
   { label: "Reports", path: "/reports", icon: "▥" },
 ];
 
@@ -71,7 +72,7 @@ export default function App() {
       <header className="topbar"><div className="topbar-left"><div className="brand topbar-brand" title="Bridge 2.0"><div className="brand-mark">B</div></div></div><div className="topbar-right"><NotificationCenter token={token} /><span className="status-dot" /> <span>Connected</span><span className="topbar-divider" /><span className="topbar-email">{user.email}</span></div></header>
       <div className="workspace-body">
         <aside className="sidebar" aria-label="Main navigation">
-          <nav aria-label="Workspace">{navigation.map(item => <NavLink key={item.path} to={item.path} end={item.path === "/"} title={item.label} aria-label={item.label} className={({ isActive }) => "nav-link" + (isActive ? " active" : "")}><span className="nav-icon" aria-hidden="true">{item.icon}</span><span className="nav-text">{item.label}</span></NavLink>)}</nav>
+          <nav aria-label="Workspace">{navigation.filter(item => !("adminOnly" in item) || !item.adminOnly || user.system_roles.includes("ADMIN")).map(item => <NavLink key={item.path} to={item.path} end={item.path === "/"} title={item.label} aria-label={item.label} className={({ isActive }) => "nav-link" + (isActive ? " active" : "")}><span className="nav-icon" aria-hidden="true">{item.icon}</span><span className="nav-text">{item.label}</span></NavLink>)}</nav>
           <div className="sidebar-bottom"><div className="avatar" title={user.full_name} aria-label={user.full_name}>{user.full_name.slice(0, 1).toUpperCase()}</div><button className="logout-button" onClick={() => { void logout(); setProjects([]); setDashboard(null); setDashboardLoading(true); }} title="Sign out" aria-label="Sign out">↪</button></div>
         </aside>
         <main className="main-area">
@@ -81,7 +82,7 @@ export default function App() {
           <Route path="/projects/create" element={user.system_roles.includes("ADMIN") ? <ProjectCreatePage token={token} onCreated={async () => { await loadWorkspace(token); }} /> : <PlaceholderPage title="Access restricted" />} />
           <Route path="/projects/:projectId" element={<ProjectViewPage token={token} projects={projects} projectsLoading={loading} user={user} onProjectUpdated={async () => { await loadWorkspace(token); }} />} />
           <Route path="/templates" element={<PlaceholderPage title="Templates" />} />
-          <Route path="/team" element={<PlaceholderPage title="Team" />} />
+          <Route path="/team" element={user.system_roles.includes("ADMIN") ? <UsersPage token={token} /> : <PlaceholderPage title="Access restricted" />} />
           <Route path="/reports" element={<PlaceholderPage title="Reports" />} />
           <Route path="*" element={<PlaceholderPage title="Page not found" />} />
         </Routes>
