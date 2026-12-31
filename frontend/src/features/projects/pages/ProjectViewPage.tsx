@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import type { ReactNode } from "react";
 import { Link, useParams } from "react-router-dom";
 import type { Project, ProjectFolder, ProjectDocument, ProjectMember, MembershipRequest } from "../types";
 import type { User } from "../../auth/types";
@@ -152,7 +153,7 @@ export default function ProjectViewPage({ token, projects, projectsLoading, user
       return next;
     });
   };
-  const renderFolder = (folder: ProjectFolder, depth = 0, ancestors = new Set<string>()): React.ReactNode => {
+  const renderFolder = (folder: ProjectFolder, depth = 0, ancestors = new Set<string>()): ReactNode => {
     if (ancestors.has(folder.id)) return null;
     const nextAncestors = new Set(ancestors);
     nextAncestors.add(folder.id);
