@@ -256,7 +256,7 @@ export default function TemplatesPage({ token, creationOnly = false }: { token: 
             <input value={folderDescription} onChange={event => setFolderDescription(event.target.value)} placeholder="Description (optional)" maxLength={5000} />
             <button type="submit" disabled={busy}>Add folder</button>
           </form>}
-          <div className="templates-wizard-folder-list">{version?.folders.map(folder => <div key={folder.id} style={{ paddingLeft: folder.parent_folder_id ? 20 : 0 }}>↳ {folder.name}{folder.parent_folder_id ? " · Subfolder" : " · Root"}</div>)}</div>
+          <div className="templates-wizard-folder-list">{version?.folders.map(folder => <div key={folder.id} style={{ paddingLeft: (folderDepths.get(folder.id) ?? 0) * 18 }}>{(folderDepths.get(folder.id) ?? 0) ? "↳ " : "▰ "}{folder.name}{(folderDepths.get(folder.id) ?? 0) ? " · Subfolder" : " · Parent folder"}</div>)}</div>
           <div className="templates-wizard-actions"><button type="button" className="templates-secondary-button" onClick={() => setWizardStep(1)}>Back</button><button type="button" className="primary-button" disabled={!version?.folders.length} onClick={() => setWizardStep(3)}>Continue to roles</button></div>
         </div>}
         {wizardStep === 3 && <div className="templates-wizard-content">
