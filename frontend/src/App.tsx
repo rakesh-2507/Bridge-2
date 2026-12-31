@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { NavLink, Route, Routes } from "react-router-dom";
-import { apiBaseUrl, getProjects, getNotifications, getUnreadNotificationCount, markNotificationRead, markAllNotificationsRead, login, logout, refreshSession, type NotificationItem, type Project, type User } from "./api";
+import { apiBaseUrl, getProjects, getDashboardSummary, getNotifications, getUnreadNotificationCount, markNotificationRead, markAllNotificationsRead, login, logout, refreshSession, type DashboardSummary, type NotificationItem, type Project, type User } from "./api";
 
 const navigation = [
   { label: "Overview", path: "/", icon: "⌂" },
@@ -84,23 +84,49 @@ function ProjectsPage({ projects, loading, error, onRetry }: { projects: Project
   );
 }
 
-function OverviewPage({ user, projects, loading }: { user: User; projects: Project[]; loading: boolean }) {
-  const active = projects.filter(project => project.status === "ACTIVE").length;
-  const onHold = projects.filter(project => project.status === "ON_HOLD").length;
-  const completed = projects.filter(project => project.status === "COMPLETED").length;
-  const recent = projects.slice(0, 3);
+function OverviewPage({ user, summary, loading, error, onRetry }: { user: User; summary: DashboardSummary | null; loading: boolean; error: string; onRetry: () => void }) {
+  const [projectFilter, setProjectFilter] = useState("ALL");
+  const projects = summary?.projects ?? [];
+  const visibleWork = (summary?.assigned_work ?? []).filter(item => projectFilter === "ALL" || item.project_id === projectFilter);
+  const visibleOverdue = (summary?.overdue_work ?? []).filter(item => projectFilter === "ALL" || item.project_id === projectFilter);
+  const visibleUpcoming = (summary?.upcoming_work ?? []).filter(item => projectFilter === "ALL" || item.project_id === projectFilter);
+  const active = summary?.project_status_counts.ACTIVE ?? 0;
+  const onHold = summary?.project_status_counts.ON_HOLD ?? 0;
+  const completed = summary?.project_status_counts.COMPLETED ?? 0;
+  const pending = (summary?.counts.pending_membership_requests ?? 0) + (summary?.counts.pending_delay_requests ?? 0);
   return (
     <section className="page">
       <PageContext title="Overview" />
-      <div className="page-heading"><div><div className="eyebrow">YOUR WORKSPACE</div><h1>Good to see you, {user.full_name.split(" ")[0]}</h1><p className="muted">Here’s the current delivery snapshot across the projects you can access.</p></div><StatusPill status="CONNECTED" /></div>
+      <div className="page-heading"><div><div className="eyebrow">{summary?.is_admin ? "ORGANIZATION WORKSPACE" : "YOUR WORKSPACE"}</div><h1>Good to see you, {user.full_name.split(" ")[0]}</h1><p className="muted">Your project responsibilities, work and delivery deadlines in one place.</p></div><StatusPill status="CONNECTED" /></div>
+      {error && <div className="error-banner">{error} <button className="text-button" onClick={onRetry}>Retry</button></div>}
       <div className="metric-grid">
-        <div className="metric-card"><span>All projects</span><strong>{loading ? "—" : projects.length}</strong><small>Projects in your workspace</small></div>
+        <div className="metric-card"><span>All projects</span><strong>{loading ? "—" : summary?.project_count ?? 0}</strong><small>{summary?.is_admin ? "Across the organization" : "Projects you can access"}</small></div>
         <div className="metric-card"><span>Active</span><strong>{loading ? "—" : active}</strong><small>Currently in delivery</small></div>
-        <div className="metric-card"><span>On hold</span><strong>{loading ? "—" : onHold}</strong><small>Temporarily paused</small></div>
-        <div className="metric-card"><span>Completed</span><strong>{loading ? "—" : completed}</strong><small>Successfully completed</small></div>
+        <div className="metric-card"><span>Overdue folders</span><strong>{loading ? "—" : summary?.counts.overdue_folders ?? 0}</strong><small>Assigned work past its deadline</small></div>
+        <div className="metric-card"><span>Pending actions</span><strong>{loading ? "—" : pending}</strong><small>Membership and delay requests</small></div>
       </div>
-      <div className="section-heading"><div><h2>Recently updated projects</h2><p>Projects available to your account</p></div><NavLink to="/projects" className="subtle-link">View all projects →</NavLink></div>
-      {loading ? <div className="loading-state">Loading workspace…</div> : recent.length ? <div className="project-grid">{recent.map(project => <ProjectCard key={project.id} project={project} />)}</div> : <div className="empty-state compact"><div className="empty-icon">✦</div><h2>Your workspace is ready</h2><p>When you’re assigned to a project, it will show up here.</p></div>}
+      <div className="dashboard-toolbar"><div><h2>My workspace</h2><p>Project roles and assigned delivery work</p></div><label className="project-filter-label">Project <select value={projectFilter} onChange={event => setProjectFilter(event.target.value)}><option value="ALL">All projects</option>{projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}</select></label></div>
+      {loading ? <div className="loading-state">Loading dashboard…</div> : <>
+        <div className="dashboard-project-list">
+          {projects.filter(project => projectFilter === "ALL" || project.id === projectFilter).map(project => <article className="dashboard-project" key={project.id}>
+            <div className="dashboard-project-main"><span className="project-code">{project.project_code}</span><h3>{project.name}</h3><div className="role-list">{project.roles.map(role => <span className="role-chip" key={role}>{role.replaceAll("_", " ")}</span>)}</div></div>
+            <div className="dashboard-project-progress"><StatusPill status={project.status} /><strong>{project.progress_percentage === null ? "—" : `${project.progress_percentage}%`}</strong><div className="progress-track"><div className="progress-value" style={{ width: `${project.progress_percentage ?? 0}%` }} /></div></div>
+          </article>)}
+          {!projects.length && <div className="empty-state compact"><div className="empty-icon">✦</div><h2>Your workspace is ready</h2><p>When you’re assigned to a project, it will show up here.</p></div>}
+        </div>
+        <div className="dashboard-work-grid">
+          <section className="dashboard-panel"><div className="dashboard-panel-heading"><div><h2>Assigned folders</h2><p>{visibleWork.length} folders in your scope</p></div></div>
+            {visibleWork.length ? <div className="dashboard-work-list">{visibleWork.slice(0, 6).map(item => <div className="dashboard-work-item" key={item.folder_id}><div><strong>{item.folder_name}</strong><small>{item.project_name}{item.is_key_person ? " · Key Person" : ""}</small></div><div className="work-progress"><strong>{item.progress_percentage}%</strong><div className="progress-track"><div className="progress-value" style={{ width: `${item.progress_percentage}%` }} /></div><small>Due {new Date(`${item.planned_end_date}T00:00:00`).toLocaleDateString()}</small></div></div>)}</div> : <div className="panel-empty">No assigned folders for this project filter.</div>}
+          </section>
+          <section className="dashboard-panel"><div className="dashboard-panel-heading"><div><h2>Needs attention</h2><p>Overdue and upcoming deadlines</p></div></div>
+            {visibleOverdue.length || visibleUpcoming.length ? <div className="dashboard-work-list">{[...visibleOverdue.slice(0, 4).map(item => ({ ...item, urgency: "OVERDUE" })), ...visibleUpcoming.slice(0, 4).map(item => ({ ...item, urgency: "DUE SOON" }))].map(item => <div className="attention-item" key={item.folder_id}><span className={item.urgency === "OVERDUE" ? "attention-dot overdue" : "attention-dot"} /><div><strong>{item.folder_name}</strong><small>{item.project_name} · {item.urgency}</small></div><time>{new Date(`${item.planned_end_date}T00:00:00`).toLocaleDateString()}</time></div>)}</div> : <div className="panel-empty">No overdue or upcoming deadlines in this project filter.</div>}
+          </section>
+        </div>
+        {(summary?.pending_membership_requests.length || summary?.pending_delay_requests.length) ? <section className="dashboard-panel approvals-panel"><div className="dashboard-panel-heading"><div><h2>Pending approvals</h2><p>Requests awaiting your Coordinator review</p></div><span className="approval-count">{pending}</span></div>
+          {summary.pending_membership_requests.filter(item => projectFilter === "ALL" || item.project_id === projectFilter).map(item => <div className="approval-row" key={item.id}><strong>{item.request_type} request</strong><span>{item.project_name}</span><small>{item.reason}</small></div>)}
+          {summary.pending_delay_requests.filter(item => projectFilter === "ALL" || item.project_id === projectFilter).map(item => <div className="approval-row" key={item.id}><strong>Delay request · {item.folder_name}</strong><span>{item.project_name}</span><small>{item.explanation}</small></div>)}
+        </section> : null}
+      </>}
     </section>
   );
 }
@@ -113,6 +139,9 @@ export default function App() {
   const [token, setToken] = useState("");
   const [user, setUser] = useState<User | null>(null);
   const [projects, setProjects] = useState<Project[]>([]);
+  const [dashboard, setDashboard] = useState<DashboardSummary | null>(null);
+  const [dashboardLoading, setDashboardLoading] = useState(true);
+  const [dashboardError, setDashboardError] = useState("");
   const [loading, setLoading] = useState(true);
   const [projectsError, setProjectsError] = useState("");
   const [booting, setBooting] = useState(true);
@@ -123,6 +152,18 @@ export default function App() {
   const acceptSession = useCallback((session: { access_token: string; user: User }) => {
     setToken(session.access_token);
     setUser(session.user);
+  }, []);
+
+  const loadDashboard = useCallback(async (accessToken: string) => {
+    setDashboardLoading(true);
+    setDashboardError("");
+    try {
+      setDashboard(await getDashboardSummary(accessToken));
+    } catch (reason) {
+      setDashboardError(reason instanceof Error ? reason.message : "Could not load dashboard");
+    } finally {
+      setDashboardLoading(false);
+    }
   }, []);
 
   const loadWorkspace = useCallback(async (accessToken: string) => {
@@ -166,8 +207,9 @@ export default function App() {
     if (!token) return;
     setBooting(false);
     void loadWorkspace(token);
+    void loadDashboard(token);
     void loadNotifications(token);
-  }, [token, loadWorkspace, loadNotifications]);
+  }, [token, loadWorkspace, loadDashboard, loadNotifications]);
 
   async function handleLogin(email: string, password: string) {
     const session = await login(email, password);
@@ -203,6 +245,8 @@ export default function App() {
     setToken("");
     setUser(null);
     setProjects([]);
+    setDashboard(null);
+    setDashboardLoading(true);
     setNotifications([]);
     setUnreadCount(0);
     setNotificationsOpen(false);
@@ -221,7 +265,7 @@ export default function App() {
         </aside>
         <main className="main-area">
         <Routes>
-          <Route path="/" element={<OverviewPage user={user} projects={projects} loading={loading} />} />
+          <Route path="/" element={<OverviewPage user={user} summary={dashboard} loading={dashboardLoading} error={dashboardError} onRetry={() => void loadDashboard(token)} />} />
           <Route path="/projects" element={<ProjectsPage projects={projects} loading={loading} error={projectsError} onRetry={() => void loadWorkspace(token)} />} />
           <Route path="/templates" element={<PlaceholderPage title="Templates" />} />
           <Route path="/team" element={<PlaceholderPage title="Team" />} />
