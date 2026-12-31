@@ -181,6 +181,56 @@ def list_project_folders(
     return result
 
 
+@router.get("/{project_id}/folders/{folder_id}/assignments/history")
+def list_folder_assignment_history(
+    project_id: uuid.UUID,
+    folder_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[dict]:
+    """Return current and revoked assignments to a folder for its Coordinator or an Admin."""
+    _, member_id = _project_read_scope(db, project_id, user)
+    if member_id is not None:
+        raise HTTPException(status_code=404, detail="Folder not found")
+
+    folder = db.scalar(
+        select(ProjectFolder).where(
+            ProjectFolder.id == folder_id,
+            ProjectFolder.project_id == project_id,
+            ProjectFolder.deleted_at.is_(None),
+        )
+    )
+    if folder is None or _folder_has_deleted_ancestor(db, project_id, folder_id):
+        raise HTTPException(status_code=404, detail="Folder not found")
+
+    records = db.execute(
+        select(FolderAssignment, ProjectMember, User)
+        .join(ProjectMember, ProjectMember.id == FolderAssignment.project_member_id)
+        .join(User, User.id == ProjectMember.user_id)
+        .where(
+            FolderAssignment.project_id == project_id,
+            FolderAssignment.project_folder_id == folder_id,
+        )
+        .order_by(FolderAssignment.assigned_at.desc(), FolderAssignment.id.desc())
+    ).all()
+    return [
+        {
+            "id": str(assignment.id),
+            "project_id": str(assignment.project_id),
+            "project_folder_id": str(assignment.project_folder_id),
+            "project_member_id": str(member.id),
+            "member_user_id": str(member_user.id),
+            "member_name": member_user.full_name,
+            "assigned_by": str(assignment.assigned_by) if assignment.assigned_by else None,
+            "assigned_at": assignment.assigned_at,
+            "ended_at": assignment.ended_at,
+            "status": assignment.status,
+            "is_key_person": assignment.is_key_person,
+        }
+        for assignment, member, member_user in records
+    ]
+
+
 @router.get("/{project_id}/documents")
 def list_project_documents(
     project_id: uuid.UUID,
