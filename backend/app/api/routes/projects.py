@@ -77,7 +77,7 @@ from app.services.project_progress import (
     calculate_official_descendant_leaf_progress,
     calculate_project_progress,
 )
-from app.services.project_schedule import ScheduleCalculationError, calculate_folder_schedule
+from app.services.project_schedule import calculate_folder_schedule, ScheduleCalculationError
 from app.services.project_setup import (
     ProjectSetupError,
     activate_project,
