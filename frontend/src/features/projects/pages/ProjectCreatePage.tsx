@@ -4,7 +4,7 @@ import PageContext from "../../../shared/components/PageContext";
 import { createProject, getEligibleCoordinators, getProjectTemplates, type CoordinatorOption, type ProjectTemplateOption } from "../api/projectApi";
 import "./ProjectCreatePage.css";
 
-export default function ProjectCreatePage({ token, onCreated }: { token: string; onCreated: (projectId: string) => void }) {
+export default function ProjectCreatePage({ token, onCreated }: { token: string; onCreated: (projectId: string) => Promise<void> | void }) {
   const navigate = useNavigate();
   const [templates, setTemplates] = useState<ProjectTemplateOption[]>([]);
   const [coordinators, setCoordinators] = useState<CoordinatorOption[]>([]);
@@ -53,7 +53,7 @@ export default function ProjectCreatePage({ token, onCreated }: { token: string;
         start_date: startDate,
         coordinator_user_id: coordinatorId,
       });
-      onCreated(project.id);
+      await onCreated(project.id);
       navigate(`/projects/${project.id}`);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Could not create project");
