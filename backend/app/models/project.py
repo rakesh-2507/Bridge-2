@@ -139,6 +139,41 @@ class ProjectMember(Base):
     )
 
 
+class ProjectMemberRequest(Base):
+    __tablename__ = "project_member_requests"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id", ondelete="RESTRICT"), nullable=False)
+    project_member_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("project_members.id", ondelete="RESTRICT"), nullable=False)
+    request_type: Mapped[str] = mapped_column(String(20), nullable=False)
+    reason: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(String(20), default="PENDING", nullable=False)
+    reviewed_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    review_note: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    withdrawn_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    __table_args__ = (
+        CheckConstraint("request_type IN ('LEAVE','REJOIN')", name="ck_project_member_request_type"),
+        CheckConstraint("status IN ('PENDING','APPROVED','REJECTED','WITHDRAWN')", name="ck_project_member_request_status"),
+        CheckConstraint(
+            "(status='PENDING' AND reviewed_at IS NULL AND withdrawn_at IS NULL) OR "
+            "(status IN ('APPROVED','REJECTED') AND reviewed_at IS NOT NULL AND withdrawn_at IS NULL) OR "
+            "(status='WITHDRAWN' AND reviewed_at IS NULL AND withdrawn_at IS NOT NULL)",
+            name="ck_project_member_request_timestamps",
+        ),
+        Index(
+            "uq_project_member_request_pending",
+            "project_member_id",
+            unique=True,
+            postgresql_where=text("status='PENDING'"),
+            sqlite_where=text("status='PENDING'"),
+        ),
+        Index("ix_project_member_requests_project_status", "project_id", "status", "created_at"),
+    )
+
+
 class ProjectFolder(Base):
     __tablename__ = "project_folders"
 
