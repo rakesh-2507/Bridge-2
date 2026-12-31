@@ -285,6 +285,48 @@ export function getMembershipRequests(token: string, projectId: string): Promise
   return projectRequest(token, projectId, "/membership-requests?request_status=PENDING");
 }
 
+
+export function addFolderAssignment(token: string, projectId: string, folderId: string, projectMemberId: string): Promise<FolderAssignment> {
+  return projectRequest(token, projectId, `/folders/${folderId}/assignments`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ project_member_id: projectMemberId }),
+  });
+}
+
+export function setFolderKeyPerson(token: string, projectId: string, folderId: string, projectMemberId: string): Promise<FolderAssignment> {
+  return projectRequest(token, projectId, `/folders/${folderId}/key-person`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ project_member_id: projectMemberId }),
+  });
+}
+
+export function revokeFolderAssignment(
+  token: string,
+  projectId: string,
+  folderId: string,
+  assignmentId: string,
+  replacementKeyPersonMemberId?: string,
+): Promise<FolderAssignment> {
+  return projectRequest(token, projectId, `/folders/${folderId}/assignments/${assignmentId}/revoke`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      replacement_key_person_member_id: replacementKeyPersonMemberId ?? null,
+    }),
+  });
+}
+
+export type FolderAssignment = {
+  id: string;
+  project_id: string;
+  project_folder_id: string;
+  project_member_id: string;
+  is_key_person: boolean;
+  status: string;
+};
+
 export function decideMembershipRequest(
   token: string,
   projectId: string,
