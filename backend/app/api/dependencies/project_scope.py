@@ -148,7 +148,7 @@ def require_exact_key_person(folder_id: str) -> Callable:
                 ProjectMember.status == "ACTIVE",
             )
         )
-        if membership is None or not _has_system_role(db, user.id, "PROJECT_MEMBER"):
+        if membership is None:
             raise HTTPException(status_code=404, detail="Folder not found")
         if folder.folder_source != "TEMPLATE":
             raise HTTPException(status_code=403, detail="Member-created folders have no official Key Person progress")
