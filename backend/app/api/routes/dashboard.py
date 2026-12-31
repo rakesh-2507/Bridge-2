@@ -63,18 +63,26 @@ def dashboard_summary(
     is_coordinator = _has_role(db, user.id, "COORDINATOR")
     is_member = _has_role(db, user.id, "PROJECT_MEMBER")
 
-    coordinator_rows = db.scalars(
-        select(ProjectCoordinatorAssignment).where(
-            ProjectCoordinatorAssignment.coordinator_user_id == user.id,
-            ProjectCoordinatorAssignment.is_active.is_(True),
-        )
-    ).all()
-    member_rows = db.scalars(
-        select(ProjectMember).where(
-            ProjectMember.user_id == user.id,
-            ProjectMember.status == "ACTIVE",
-        )
-    ).all()
+    coordinator_rows = (
+        db.scalars(
+            select(ProjectCoordinatorAssignment).where(
+                ProjectCoordinatorAssignment.coordinator_user_id == user.id,
+                ProjectCoordinatorAssignment.is_active.is_(True),
+            )
+        ).all()
+        if is_coordinator
+        else []
+    )
+    member_rows = (
+        db.scalars(
+            select(ProjectMember).where(
+                ProjectMember.user_id == user.id,
+                ProjectMember.status == "ACTIVE",
+            )
+        ).all()
+        if is_member
+        else []
+    )
     coordinator_project_ids = {item.project_id for item in coordinator_rows}
     member_by_project = {item.project_id: item for item in member_rows}
 
