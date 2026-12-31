@@ -2,8 +2,8 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.routes.admin_users import router as admin_users_router
-from app.api.routes.dashboard import router as dashboard_router
 from app.api.routes.auth import router as auth_router
+from app.api.routes.dashboard import router as dashboard_router
 from app.api.routes.health import router as health_router
 from app.api.routes.notifications import router as notifications_router
 from app.api.routes.project_read import router as project_read_router
