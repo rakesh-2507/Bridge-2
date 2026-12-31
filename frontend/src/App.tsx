@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { Link, NavLink, Route, Routes, useParams } from "react-router-dom";
-import { apiBaseUrl, getProjects, getDashboardSummary, getProjectFolders, getProjectDocuments, getProjectMembers, addProjectMember, getMembershipRequests, decideMembershipRequest, getNotifications, getUnreadNotificationCount, markNotificationRead, markAllNotificationsRead, login, logout, refreshSession, type DashboardSummary, type NotificationItem, type Project, type ProjectFolder, type ProjectDocument, type ProjectMember, type MembershipRequest, type User } from "./api";
+import { apiBaseUrl, getProjects, getDashboardSummary, getProjectFolders, getProjectDocuments, getProjectMembers, addProjectMember, getMembershipRequests, decideMembershipRequest, addFolderAssignment, setFolderKeyPerson, revokeFolderAssignment, getNotifications, getUnreadNotificationCount, markNotificationRead, markAllNotificationsRead, login, logout, refreshSession, type DashboardSummary, type NotificationItem, type Project, type ProjectFolder, type ProjectDocument, type ProjectMember, type MembershipRequest, type User } from "./api";
 
 const navigation = [
   { label: "Overview", path: "/", icon: "⌂" },
@@ -84,6 +84,84 @@ function ProjectsPage({ projects, loading, error, onRetry }: { projects: Project
   );
 }
 
+
+
+function FolderAssignmentManager({ token, projectId, folder, members, onChanged }: {
+  token: string;
+  projectId: string;
+  folder: ProjectFolder;
+  members: ProjectMember[];
+  onChanged: () => Promise<void>;
+}) {
+  const [selectedMemberId, setSelectedMemberId] = useState("");
+  const [replacementMemberId, setReplacementMemberId] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const assignedIds = new Set(folder.assignments.map(item => item.project_member_id));
+  const availableMembers = members.filter(member => !assignedIds.has(member.id));
+  const activeAssignments = folder.assignments;
+  const currentKeyPerson = activeAssignments.find(item => item.is_key_person);
+  const replacementOptions = activeAssignments.filter(item => !item.is_key_person);
+
+  async function runAction(action: () => Promise<unknown>) {
+    setBusy(true);
+    setError("");
+    try {
+      await action();
+      setSelectedMemberId("");
+      setReplacementMemberId("");
+      await onChanged();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Could not update folder assignments");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="folder-assignment-manager">
+      <div className="folder-assignment-list">
+        {activeAssignments.map(assignment => {
+          const member = members.find(item => item.id === assignment.project_member_id);
+          return (
+            <div className="folder-assignment-item" key={assignment.id}>
+              <span className="folder-assignment-user">{member?.user_id ?? assignment.project_member_id}</span>
+              {assignment.is_key_person ? <span className="key-person-tag">Key Person</span> : <span className="assignment-tag">Assignee</span>}
+              {!assignment.is_key_person && folder.folder_source === "TEMPLATE" && (
+                <button className="folder-action-link" disabled={busy} onClick={() => void runAction(() => setFolderKeyPerson(token, projectId, folder.id, assignment.project_member_id))}>Make Key Person</button>
+              )}
+              {assignment.is_key_person && replacementOptions.length > 0 && (
+                <select aria-label={"Replacement Key Person for " + folder.name} value={replacementMemberId} onChange={event => setReplacementMemberId(event.target.value)}>
+                  <option value="">Select replacement</option>
+                  {replacementOptions.map(option => {
+                    const replacement = members.find(item => item.id === option.project_member_id);
+                    return <option key={option.id} value={option.project_member_id}>{replacement?.user_id ?? option.project_member_id}</option>;
+                  })}
+                </select>
+              )}
+              <button className="folder-action-link danger" disabled={busy || (assignment.is_key_person && !replacementMemberId)} onClick={() => void runAction(() => revokeFolderAssignment(token, projectId, folder.id, assignment.id, assignment.is_key_person ? replacementMemberId : undefined))}>Remove</button>
+            </div>
+          );
+        })}
+        {!activeAssignments.length && <span className="folder-assignment-empty">No active direct assignees.</span>}
+      </div>
+      {availableMembers.length > 0 && (
+        <form className="folder-add-assignment" onSubmit={event => {
+          event.preventDefault();
+          const memberId = selectedMemberId || availableMembers[0]?.id;
+          if (memberId) void runAction(() => addFolderAssignment(token, projectId, folder.id, memberId));
+        }}>
+          <select aria-label={"Select member for " + folder.name} value={selectedMemberId || availableMembers[0]?.id || ""} onChange={event => setSelectedMemberId(event.target.value)}>
+            {availableMembers.map(member => <option key={member.id} value={member.id}>{member.user_id}</option>)}
+          </select>
+          <button type="submit" disabled={busy}>{busy ? "Saving…" : "Assign member"}</button>
+        </form>
+      )}
+      {folder.folder_source === "TEMPLATE" && !currentKeyPerson && activeAssignments.length > 0 && <small className="key-person-warning">Select a Key Person for this official folder.</small>}
+      {error && <div className="folder-assignment-error">{error}</div>}
+    </div>
+  );
+}
 
 function ProjectDetailPage({ token, projects, projectsLoading, user }: { token: string; projects: Project[]; projectsLoading: boolean; user: User }) {
   const { projectId = "" } = useParams();
@@ -191,11 +269,15 @@ function ProjectDetailPage({ token, projects, projectsLoading, user }: { token: 
     {loading ? <div className="loading-state">Loading project workspace…</div> : <div className="project-detail-grid">
       <section className="dashboard-panel project-folders-panel">
         <div className="dashboard-panel-heading"><div><h2>Folder structure</h2><p>{folders.length} folders in this project</p></div></div>
+
         {folders.length ? <div className="folder-table">
-          {folders.map(folder => <div className="folder-row" key={folder.id} style={{ paddingLeft: `${12 + folderDepth(folder) * 22}px` }}>
-            <span className="folder-symbol">{folder.parent_folder_id ? "↳" : "▰"}</span>
-            <div className="folder-main"><strong>{folder.name}</strong><small>{folder.folder_source === "TEMPLATE" ? "Official folder" : "Project folder"} · {folder.assignments.length} assignment{folder.assignments.length === 1 ? "" : "s"}{folder.assignments.some(item => item.is_key_person) ? " · Key Person assigned" : ""}</small></div>
-            <div className="folder-progress"><strong>{folder.schedule ? `${folder.schedule.progress_percentage}%` : "—"}</strong>{folder.schedule && <div className="progress-track"><div className="progress-value" style={{ width: `${folder.schedule.progress_percentage}%` }} /></div>}</div>
+          {folders.map(folder => <div className="folder-entry" key={folder.id}>
+            <div className="folder-row" style={{ paddingLeft: String(12 + folderDepth(folder) * 22) + "px" }}>
+              <span className="folder-symbol">{folder.parent_folder_id ? "↳" : "▰"}</span>
+              <div className="folder-main"><strong>{folder.name}</strong><small>{folder.folder_source === "TEMPLATE" ? "Official folder" : "Project folder"} · {folder.assignments.length} assignment{folder.assignments.length === 1 ? "" : "s"}{folder.assignments.some(item => item.is_key_person) ? " · Key Person assigned" : ""}</small></div>
+              <div className="folder-progress"><strong>{folder.schedule ? String(folder.schedule.progress_percentage) + "%" : "—"}</strong>{folder.schedule && <div className="progress-track"><div className="progress-value" style={{ width: String(folder.schedule.progress_percentage) + "%" }} /></div>}</div>
+            </div>
+            {project.coordinator_user_id === user.id && <FolderAssignmentManager token={token} projectId={projectId} folder={folder} members={members} onChanged={async () => { setFolders(await getProjectFolders(token, projectId)); }} />}
           </div>)}
         </div> : <div className="panel-empty">No folders are available in this project.</div>}
       </section>
