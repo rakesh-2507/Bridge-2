@@ -211,7 +211,11 @@ def list_folder_assignment_history(
             FolderAssignment.project_id == project_id,
             FolderAssignment.project_folder_id == folder_id,
         )
-        .order_by(FolderAssignment.assigned_at.desc(), FolderAssignment.id.desc())
+        .order_by(
+            FolderAssignment.ended_at.desc().nulls_last(),
+            FolderAssignment.assigned_at.desc(),
+            FolderAssignment.id.desc(),
+        )
     ).all()
     return [
         {
