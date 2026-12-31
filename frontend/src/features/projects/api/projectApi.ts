@@ -209,7 +209,6 @@ export async function createProject(
     template_version_id: string;
     start_date: string;
     coordinator_user_id: string;
-    initial_member_user_ids: string[];
   },
 ): Promise<Project> {
   const response = await fetch(`${apiBaseUrl()}${API_PREFIX}/projects`, {
