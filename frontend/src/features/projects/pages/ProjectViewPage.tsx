@@ -20,6 +20,7 @@ import FolderAssignmentManager from "../components/FolderAssignmentManager";
 import FolderAssignmentHistory from "../components/FolderAssignmentHistory";
 import MembershipRequestReview from "../components/MembershipRequestReview";
 import ProjectLifecyclePanel from "../components/ProjectLifecyclePanel";
+import ProjectRoleAssignmentManager from "../components/ProjectRoleAssignmentManager";
 
 type Props = {
   token: string;
@@ -219,6 +220,7 @@ export default function ProjectViewPage({ token, projects, projectsLoading, user
                   <span className="member-status">{member.status}</span>
                 </div>
               ))}</div> : <div className="panel-empty">No active members have been added yet.</div>}
+              {project.status === "DRAFT" && <ProjectRoleAssignmentManager token={token} projectId={projectId} members={members} onChanged={async () => { setFolders(await getProjectFolders(token, projectId)); }} />}
             </section>
           )}
 
