@@ -64,6 +64,7 @@ export default function TemplatesPage({ token, creationOnly = false }: { token: 
   const [workRoleName, setWorkRoleName] = useState("");
   const [workRoleDescription, setWorkRoleDescription] = useState("");
   const [requirementRoles, setRequirementRoles] = useState<Record<string, string>>({});
+  const [requirementRequired, setRequirementRequired] = useState<Record<string, boolean>>({});
 
   const selectedTemplate = templates.find(item => item.id === selectedTemplateId) ?? null;
 
