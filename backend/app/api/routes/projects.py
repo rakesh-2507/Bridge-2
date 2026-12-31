@@ -1997,6 +1997,7 @@ def delete_draft_project(
         db.scalar(select(FolderDelayRequest.id).where(FolderDelayRequest.project_id == project.id).limit(1)) is not None,
         db.scalar(select(ProjectMemberRequest.id).where(ProjectMemberRequest.project_id == project.id).limit(1)) is not None,
         db.scalar(select(ProjectLifecycleAudit.id).where(ProjectLifecycleAudit.project_id == project.id).limit(1)) is not None,
+        db.scalar(select(ProjectCoordinatorAssignment.id).where(ProjectCoordinatorAssignment.project_id == project.id, ProjectCoordinatorAssignment.is_active.is_(False)).limit(1)) is not None,
         db.scalar(
             select(ProjectFolder.id).where(
                 ProjectFolder.project_id == project.id,
