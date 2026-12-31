@@ -2,7 +2,9 @@ import { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import type { Project, ProjectFolder, ProjectDocument, ProjectMember, MembershipRequest } from "../types";
 import type { User } from "../../../api";
-import { getProjectFolders, getProjectDocuments, getProjectMembers, addProjectMember, getMembershipRequests, decideMembershipRequest } from "../api/projectApi";
+import { getProjectFolders, getProjectDocuments, getProjectMembers, addProjectMember, getMembershipRequests, decideMembershipRequest, searchProjectMemberCandidates } from "../api/projectApi";
+import type { ProjectUserOption } from "../api/projectApi";
+import UserPicker from "../components/UserPicker";
 import PageContext from "../../../shared/components/PageContext";
 import StatusPill from "../../../shared/components/StatusPill";
 import FolderAssignmentManager from "../components/FolderAssignmentManager";
@@ -17,7 +19,7 @@ export default function ProjectViewPage({ token, projects, projectsLoading, user
   const [documents, setDocuments] = useState<ProjectDocument[]>([]);
   const [members, setMembers] = useState<ProjectMember[]>([]);
   const [membershipRequests, setMembershipRequests] = useState<MembershipRequest[]>([]);
-  const [newMemberId, setNewMemberId] = useState("");
+  const [selectedMember, setSelectedMember] = useState<ProjectUserOption | null>(null);
   const [memberActionError, setMemberActionError] = useState("");
   const [memberActionBusy, setMemberActionBusy] = useState(false);
 
@@ -52,13 +54,12 @@ export default function ProjectViewPage({ token, projects, projectsLoading, user
 
 
   async function handleAddMember() {
-    const userId = newMemberId.trim();
-    if (!userId) return;
+    if (!selectedMember) return;
     setMemberActionBusy(true);
     setMemberActionError("");
     try {
-      await addProjectMember(token, projectId, userId);
-      setNewMemberId("");
+      await addProjectMember(token, projectId, selectedMember.id);
+      setSelectedMember(null);
       setMembers(await getProjectMembers(token, projectId));
     } catch (reason) {
       setMemberActionError(reason instanceof Error ? reason.message : "Could not add project member");
@@ -133,12 +134,20 @@ export default function ProjectViewPage({ token, projects, projectsLoading, user
       
       {project.coordinator_user_id === user.id && <section className="dashboard-panel project-members-panel">
         <div className="dashboard-panel-heading"><div><h2>Project members</h2><p>{members.length} active members · Coordinator management</p></div></div>
-        <form className="add-member-form" onSubmit={event => { event.preventDefault(); void handleAddMember(); }}>
-          <input aria-label="Organization user ID" value={newMemberId} onChange={event => setNewMemberId(event.target.value)} placeholder="Enter organization user ID" />
-          <button type="submit" disabled={memberActionBusy || !newMemberId.trim()}>{memberActionBusy ? "Please wait…" : "Add member"}</button>
-        </form>
+        <div className="add-member-form">
+          <UserPicker
+            token={token}
+            projectId={projectId}
+            selectedUser={selectedMember}
+            onSelect={setSelectedMember}
+            disabled={memberActionBusy}
+          />
+          <button type="button" onClick={() => void handleAddMember()} disabled={memberActionBusy || !selectedMember}>
+            {memberActionBusy ? "Please wait…" : "Add member"}
+          </button>
+        </div>
         {memberActionError && <div className="error-banner">{memberActionError}</div>}
-        {members.length ? <div className="member-list">{members.map(member => <div className="member-row" key={member.id}><span className="member-avatar">{member.user_id.slice(0,1).toUpperCase()}</span><div><strong>{member.user_id}</strong><small>Project member · {member.status.toLowerCase()}</small></div><span className="member-status">{member.status}</span></div>)}</div> : <div className="panel-empty">No active members have been added yet.</div>}
+        {members.length ? <div className="member-list">{members.map(member => <div className="member-row" key={member.id}><span className="member-avatar">{member.full_name.trim().slice(0,1).toUpperCase()}</span><div><strong>{member.full_name}</strong><small>{member.email} · Project member</small></div><span className="member-status">{member.status}</span></div>)}</div> : <div className="panel-empty">No active members have been added yet.</div>}
       </section>}
       {project.coordinator_user_id === user.id && membershipRequests.length > 0 && <section className="dashboard-panel membership-requests-panel">
         <div className="dashboard-panel-heading"><div><h2>Membership requests</h2><p>Leave and rejoin requests awaiting review</p></div><span className="approval-count">{membershipRequests.length}</span></div>
