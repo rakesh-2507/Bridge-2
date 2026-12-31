@@ -26,3 +26,23 @@
 .document-state.available{color:#23865c;background:#eaf7ef}
 @media(max-width:1000px){.project-detail-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.project-detail-grid{grid-template-columns:1fr}}
 @media(max-width:600px){.project-detail-heading{flex-direction:column}.folder-row{padding-left:10px!important}.folder-progress{width:54px}}
+
+.project-members-panel,.membership-requests-panel{margin-top:16px}
+.add-member-form{display:flex;gap:9px;margin:12px 0 14px}
+.add-member-form input{min-width:0;flex:1;height:38px;padding:0 11px;border:1px solid var(--line);border-radius:8px;font-size:11px;outline:none}
+.add-member-form input:focus{border-color:var(--orange)}
+.add-member-form button,.membership-request-actions button{border:0;border-radius:8px;padding:0 13px;background:var(--orange);color:#fff;font-size:10px;font-weight:750;cursor:pointer}
+.add-member-form button:disabled,.membership-request-actions button:disabled{opacity:.55;cursor:wait}
+.member-list{display:grid}
+.member-row,.membership-request-row{display:flex;align-items:center;gap:11px;padding:12px 0;border-top:1px solid #f3efec}
+.member-avatar{width:30px;height:30px;display:grid;place-items:center;border-radius:50%;background:var(--orange-soft);color:var(--orange-dark);font-size:11px;font-weight:800;flex-shrink:0}
+.member-row>div,.membership-request-info{display:grid;gap:4px;min-width:0;flex:1}
+.member-row strong,.membership-request-info strong{font-size:11px;overflow-wrap:anywhere}
+.member-row small,.membership-request-info small,.membership-request-info time{font-size:9px;color:#999}
+.member-status{font-size:9px;color:#23865c;background:#eaf7ef;padding:5px 8px;border-radius:12px}
+.membership-request-row{align-items:flex-start;justify-content:space-between;gap:16px}
+.membership-request-info p{font-size:10px;color:#777;line-height:1.5;margin:3px 0}
+.membership-request-actions{display:flex;gap:7px;flex-shrink:0}
+.membership-request-actions button{height:30px}
+.membership-request-actions .reject-button{background:#fff0ef;color:#b64e48}
+@media(max-width:600px){.add-member-form{flex-direction:column}.add-member-form button{height:36px}.membership-request-row{flex-direction:column}.membership-request-actions{width:100%}.membership-request-actions button{flex:1}}
