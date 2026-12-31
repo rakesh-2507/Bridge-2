@@ -296,7 +296,7 @@ def test_roleless_users_can_be_project_coordinator_and_member(api_data) -> None:
     ) is None
 
 
-def test_coordinator_adds_member_assigns_work_role_and_activates(api_data) -> None:
+def test_admin_adds_member_coordinator_assigns_work_role_and_activates(api_data) -> None:
     client, db, data = api_data
     from app.core.security import hash_password
 
@@ -324,13 +324,21 @@ def test_coordinator_adds_member_assigns_work_role_and_activates(api_data) -> No
         "/api/v1/auth/login",
         json={"email": data["coordinator"].email, "password": "Api-Test-Password-42"},
     ).json()["access_token"]
-    headers = {"Authorization": f"Bearer {coordinator_token}"}
+    admin_headers = {"Authorization": f"Bearer {admin_token}"}
+    coordinator_headers = {"Authorization": f"Bearer {coordinator_token}"}
     added = client.post(
         f"/api/v1/projects/{project_id}/members",
-        headers=headers,
+        headers=admin_headers,
         json={"user_id": str(data["member"].id)},
     )
     assert added.status_code == 201, added.text
+    assert client.get(f"/api/v1/projects/{project_id}/members", headers=admin_headers).status_code == 200
+    coordinator_add_forbidden = client.post(
+        f"/api/v1/projects/{project_id}/members",
+        headers=coordinator_headers,
+        json={"user_id": str(data["member2"].id)},
+    )
+    assert coordinator_add_forbidden.status_code == 403
     member_notice = db.scalar(
         select(Notification).where(
             Notification.recipient_user_id == data["member"].id,
@@ -341,7 +349,7 @@ def test_coordinator_adds_member_assigns_work_role_and_activates(api_data) -> No
     assert member_notice is not None
     role = client.post(
         f"/api/v1/projects/{project_id}/role-assignments",
-        headers=headers,
+        headers=coordinator_headers,
         json={
             "project_member_id": added.json()["id"],
             "template_work_role_id": str(data["work_role"].id),
@@ -368,7 +376,7 @@ def test_coordinator_adds_member_assigns_work_role_and_activates(api_data) -> No
     project = db.get(Project, uuid.UUID(project_id))
     project.calculated_end_date = date(2027, 2, 5)
     db.commit()
-    activated = client.post(f"/api/v1/projects/{project_id}/activate", headers=headers)
+    activated = client.post(f"/api/v1/projects/{project_id}/activate", headers=coordinator_headers)
     assert activated.status_code == 200, activated.text
     assert activated.json()["status"] == "ACTIVE"
     activation_notice = db.scalar(
@@ -3236,7 +3244,7 @@ def test_coordinator_reads_folder_assignment_history_and_members_cannot(api_data
 
 
 
-def test_coordinator_searches_only_eligible_unassigned_project_members(api_data) -> None:
+def test_admin_searches_only_eligible_unassigned_project_members(api_data) -> None:
     client, db, data = api_data
     from app.core.security import hash_password
 
@@ -3271,7 +3279,7 @@ def test_coordinator_searches_only_eligible_unassigned_project_members(api_data)
 
     added = client.post(
         f"/api/v1/projects/{project_id}/members",
-        headers=coordinator_headers,
+        headers=admin_headers,
         json={"user_id": str(data["member"].id)},
     )
     assert added.status_code == 201, added.text
@@ -3281,7 +3289,7 @@ def test_coordinator_searches_only_eligible_unassigned_project_members(api_data)
     response = client.get(
         f"/api/v1/projects/{project_id}/members/search",
         params={"q": "member"},
-        headers=coordinator_headers,
+        headers=admin_headers,
     )
     assert response.status_code == 200, response.text
     assert response.json() == [{
@@ -3293,7 +3301,7 @@ def test_coordinator_searches_only_eligible_unassigned_project_members(api_data)
     short_query = client.get(
         f"/api/v1/projects/{project_id}/members/search",
         params={"q": "m"},
-        headers=coordinator_headers,
+        headers=admin_headers,
     )
     assert short_query.status_code == 200
     assert short_query.json() == []
@@ -3301,9 +3309,9 @@ def test_coordinator_searches_only_eligible_unassigned_project_members(api_data)
     forbidden = client.get(
         f"/api/v1/projects/{project_id}/members/search",
         params={"q": "member"},
-        headers=admin_headers,
+        headers=coordinator_headers,
     )
-    assert forbidden.status_code == 404
+    assert forbidden.status_code == 403
 
 
 def test_project_work_roles_and_assignments_are_visible_with_member_scoping(api_data) -> None:
