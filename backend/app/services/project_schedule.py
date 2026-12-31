@@ -5,7 +5,7 @@ from __future__ import annotations
 import uuid
 from collections import deque
 from datetime import date, timedelta
-from typing import Mapping, Sequence
+from collections.abc import Mapping, Sequence
 
 
 class ScheduleCalculationError(ValueError):
