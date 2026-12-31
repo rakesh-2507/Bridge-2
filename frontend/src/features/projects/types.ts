@@ -94,3 +94,19 @@ export type FolderAssignmentHistoryItem = {
   status: "ACTIVE" | "REVOKED" | string;
   is_key_person: boolean;
 };
+
+
+export type ProjectTemplateOption = {
+  id: string;
+  name: string;
+  is_active: boolean;
+  versions: Array<{ id: string; version_number: number; status: string }>;
+};
+
+export type CoordinatorOption = {
+  id: string;
+  full_name: string;
+  email: string;
+  is_active: boolean;
+  system_roles: string[];
+};
