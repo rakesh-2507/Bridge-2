@@ -70,6 +70,44 @@ export function getMembershipRequests(token: string, projectId: string): Promise
   return projectRequest(token, projectId, "/membership-requests?request_status=PENDING");
 }
 
+export function getMyProjectMembership(token: string, projectId: string): Promise<ProjectMember> {
+  return projectRequest(token, projectId, "/members/me");
+}
+
+export function getMyMembershipRequests(token: string, projectId: string): Promise<MembershipRequest[]> {
+  return projectRequest(token, projectId, "/members/me/membership-requests");
+}
+
+async function submitMyMembershipRequest(
+  token: string,
+  projectId: string,
+  requestType: "LEAVE" | "REJOIN",
+  reason: string,
+): Promise<MembershipRequest> {
+  const path = requestType === "LEAVE" ? "/members/me/leave-requests" : "/members/me/rejoin-requests";
+  return projectRequest(token, projectId, path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ reason }),
+  });
+}
+
+export function requestProjectLeave(token: string, projectId: string, reason: string): Promise<MembershipRequest> {
+  return submitMyMembershipRequest(token, projectId, "LEAVE", reason);
+}
+
+export function requestProjectRejoin(token: string, projectId: string, reason: string): Promise<MembershipRequest> {
+  return submitMyMembershipRequest(token, projectId, "REJOIN", reason);
+}
+
+export function withdrawMyMembershipRequest(
+  token: string,
+  projectId: string,
+  requestId: string,
+): Promise<MembershipRequest> {
+  return projectRequest(token, projectId, `/membership-requests/${requestId}/withdraw`, { method: "POST" });
+}
+
 export function addFolderAssignment(token: string, projectId: string, folderId: string, projectMemberId: string): Promise<FolderAssignment> {
   return projectRequest(token, projectId, `/folders/${folderId}/assignments`, {
     method: "POST",
