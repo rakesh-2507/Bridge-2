@@ -235,3 +235,66 @@ export async function getProjectDocuments(token: string, projectId: string): Pro
   if (!response.ok) throw new Error(await readError(response));
   return response.json() as Promise<ProjectDocument[]>;
 }
+
+
+export type ProjectMember = {
+  id: string;
+  project_id: string;
+  user_id: string;
+  status: string;
+  removal_reason: string | null;
+};
+
+export type MembershipRequest = {
+  id: string;
+  project_id: string;
+  project_member_id: string;
+  user_id: string;
+  request_type: string;
+  reason: string;
+  status: string;
+  reviewed_by: string | null;
+  review_note: string | null;
+  created_at: string;
+  reviewed_at: string | null;
+  withdrawn_at: string | null;
+};
+
+async function projectRequest<T>(token: string, projectId: string, path: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(`${API_BASE}${API_PREFIX}/projects/${projectId}${path}`, {
+    ...init,
+    headers: { Authorization: `Bearer ${token}`, ...(init?.headers ?? {}) },
+  });
+  if (!response.ok) throw new Error(await readError(response));
+  return response.json() as Promise<T>;
+}
+
+export function getProjectMembers(token: string, projectId: string): Promise<ProjectMember[]> {
+  return projectRequest(token, projectId, "/members");
+}
+
+export function addProjectMember(token: string, projectId: string, userId: string): Promise<ProjectMember> {
+  return projectRequest(token, projectId, "/members", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ user_id: userId }),
+  });
+}
+
+export function getMembershipRequests(token: string, projectId: string): Promise<MembershipRequest[]> {
+  return projectRequest(token, projectId, "/membership-requests?request_status=PENDING");
+}
+
+export function decideMembershipRequest(
+  token: string,
+  projectId: string,
+  requestId: string,
+  decision: "APPROVE" | "REJECT",
+  reviewNote?: string,
+): Promise<MembershipRequest> {
+  return projectRequest(token, projectId, `/membership-requests/${requestId}/decision`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ decision, ...(reviewNote ? { review_note: reviewNote } : {}) }),
+  });
+}
