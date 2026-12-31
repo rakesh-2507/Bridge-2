@@ -251,3 +251,46 @@ export function resumeProject(token: string, projectId: string): Promise<Project
 export function completeProject(token: string, projectId: string): Promise<Project> {
   return projectRequest(token, projectId, "/complete", { method: "POST" });
 }
+
+
+export type ProjectWorkRole = {
+  id: string;
+  name: string;
+  description: string | null;
+};
+
+export type ProjectRoleAssignmentItem = {
+  id: string;
+  project_member_id: string;
+  member_name: string;
+  member_email: string;
+  template_work_role_id: string;
+  work_role_name: string;
+  status: string;
+  assigned_at: string;
+};
+
+export type ProjectWorkRoleData = {
+  roles: ProjectWorkRole[];
+  assignments: ProjectRoleAssignmentItem[];
+};
+
+export function getProjectWorkRoles(token: string, projectId: string): Promise<ProjectWorkRoleData> {
+  return projectRequest(token, projectId, "/work-roles");
+}
+
+export function assignProjectWorkRole(
+  token: string,
+  projectId: string,
+  projectMemberId: string,
+  templateWorkRoleId: string,
+): Promise<{ id: string; project_id: string; project_member_id: string; template_work_role_id: string; status: string }> {
+  return projectRequest(token, projectId, "/role-assignments", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      project_member_id: projectMemberId,
+      template_work_role_id: templateWorkRoleId,
+    }),
+  });
+}
