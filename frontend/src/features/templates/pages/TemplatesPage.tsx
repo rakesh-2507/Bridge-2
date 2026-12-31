@@ -6,7 +6,6 @@ import {
   archiveTemplateVersion,
   createTemplate,
   createTemplateFolder,
-  createTemplateVersion,
   createTemplateWorkRole,
   getTemplateVersion,
   getTemplates,
@@ -138,22 +137,6 @@ export default function TemplatesPage({ token, creationOnly = false }: { token: 
       setNotice("Step 1 complete. Add the folder and subfolder structure.");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not create template");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handleCreateVersion() {
-    if (!selectedTemplate) return;
-    setBusy(true);
-    setError("");
-    try {
-      const created = await createTemplateVersion(token, selectedTemplate.id);
-      await loadTemplates(selectedTemplate.id);
-      setSelectedVersionId(created.id);
-      setNotice(`Draft version ${created.version_number} created.`);
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not create template version");
     } finally {
       setBusy(false);
     }
