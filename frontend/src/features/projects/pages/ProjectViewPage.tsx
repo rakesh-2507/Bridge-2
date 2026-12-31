@@ -39,6 +39,7 @@ export default function ProjectViewPage({ token, projects, projectsLoading, user
   const canManageProject = isAdmin || isCoordinator;
 
   const [folders, setFolders] = useState<ProjectFolder[]>([]);
+  const [expandedFolderIds, setExpandedFolderIds] = useState<Set<string>>(new Set());
   const [documents, setDocuments] = useState<ProjectDocument[]>([]);
   const [members, setMembers] = useState<ProjectMember[]>([]);
   const [membershipRequests, setMembershipRequests] = useState<MembershipRequest[]>([]);
@@ -93,6 +94,11 @@ export default function ProjectViewPage({ token, projects, projectsLoading, user
   }, [canManageProject, project, projectId, projectsLoading, token]);
 
   useEffect(() => { void loadDetails(); }, [loadDetails]);
+  useEffect(() => {
+    setExpandedFolderIds(new Set(
+      folders.filter(folder => folders.some(child => child.parent_folder_id === folder.id)).map(folder => folder.id),
+    ));
+  }, [folders]);
 
   async function handleAddMember() {
     if (!selectedMember) return;
@@ -130,16 +136,75 @@ export default function ProjectViewPage({ token, projects, projectsLoading, user
   }
 
   const folderById = new Map(folders.map(folder => [folder.id, folder]));
-  const folderDepth = (folder: ProjectFolder): number => {
-    let depth = 0;
-    let parentId = folder.parent_folder_id;
-    const visited = new Set<string>([folder.id]);
-    while (parentId && folderById.has(parentId) && !visited.has(parentId)) {
-      visited.add(parentId);
-      depth += 1;
-      parentId = folderById.get(parentId)?.parent_folder_id ?? null;
-    }
-    return depth;
+  const folderChildren = new Map<string, ProjectFolder[]>();
+  folders.forEach(folder => {
+    if (!folder.parent_folder_id || !folderById.has(folder.parent_folder_id)) return;
+    const siblings = folderChildren.get(folder.parent_folder_id) ?? [];
+    siblings.push(folder);
+    folderChildren.set(folder.parent_folder_id, siblings);
+  });
+  const rootFolders = folders.filter(folder => !folder.parent_folder_id || !folderById.has(folder.parent_folder_id));
+  const toggleFolder = (folderId: string) => {
+    setExpandedFolderIds(current => {
+      const next = new Set(current);
+      if (next.has(folderId)) next.delete(folderId);
+      else next.add(folderId);
+      return next;
+    });
+  };
+  const renderFolder = (folder: ProjectFolder, depth = 0, ancestors = new Set<string>()): React.ReactNode => {
+    if (ancestors.has(folder.id)) return null;
+    const nextAncestors = new Set(ancestors);
+    nextAncestors.add(folder.id);
+    const children = folderChildren.get(folder.id) ?? [];
+    const hasChildren = children.length > 0;
+    const isExpanded = expandedFolderIds.has(folder.id);
+    return (
+      <div className={`folder-tree-node ${depth > 0 ? "is-nested" : "is-root"}`} key={folder.id}>
+        <div className={`folder-entry ${hasChildren ? "has-children" : ""}`}>
+          <div className="folder-row">
+            <span className="folder-tree-indent" style={{ width: `${depth * 22}px` }} aria-hidden="true" />
+            {hasChildren ? (
+              <button
+                type="button"
+                className={`folder-expand-button ${isExpanded ? "is-expanded" : ""}`}
+                onClick={() => toggleFolder(folder.id)}
+                aria-label={`${isExpanded ? "Collapse" : "Expand"} ${folder.name}`}
+                aria-expanded={isExpanded}
+              >
+                <span />
+              </button>
+            ) : <span className="folder-expand-spacer" />}
+            <span className={`folder-type-icon ${hasChildren ? "folder-type-parent" : "folder-type-child"}`} aria-hidden="true">
+              {hasChildren ? "▰" : "▱"}
+            </span>
+            <div className="folder-main">
+              <strong>{folder.name}</strong>
+              <small>
+                {folder.folder_source === "TEMPLATE" ? "Official folder" : "Project folder"}
+                {" · "}{folder.assignments.length} assignment{folder.assignments.length === 1 ? "" : "s"}
+                {folder.assignments.some(item => item.is_key_person) ? " · Key Person assigned" : ""}
+              </small>
+            </div>
+            <div className="folder-progress">
+              <strong>{folder.schedule ? `${folder.schedule.progress_percentage}%` : "—"}</strong>
+              {folder.schedule && <div className="progress-track"><div className="progress-value" style={{ width: `${folder.schedule.progress_percentage}%` }} /></div>}
+            </div>
+          </div>
+          {isCoordinator && (
+            <>
+              <FolderAssignmentManager token={token} projectId={projectId} folder={folder} members={members} onChanged={async () => { setFolders(await getProjectFolders(token, projectId)); }} />
+              <FolderAssignmentHistory token={token} projectId={projectId} folderId={folder.id} />
+            </>
+          )}
+        </div>
+        {hasChildren && isExpanded && (
+          <div className="folder-tree-children">
+            {children.map(child => renderFolder(child, depth + 1, nextAncestors))}
+          </div>
+        )}
+      </div>
+    );
   };
   const totalDocuments = documents.length;
   const activeAssignments = folders.reduce((total, folder) => total + folder.assignments.length, 0);
@@ -180,28 +245,8 @@ export default function ProjectViewPage({ token, projects, projectsLoading, user
         <div className="project-detail-grid">
           <section className="dashboard-panel project-folders-panel">
             <div className="dashboard-panel-heading"><div><h2>Folder structure</h2><p>{folders.length} folders in this project</p></div></div>
-            {folders.length ? <div className="folder-table">
-              {folders.map(folder => (
-                <div className="folder-entry" key={folder.id}>
-                  <div className="folder-row" style={{ paddingLeft: String(12 + folderDepth(folder) * 22) + "px" }}>
-                    <span className="folder-symbol">{folder.parent_folder_id ? "↳" : "▰"}</span>
-                    <div className="folder-main">
-                      <strong>{folder.name}</strong>
-                      <small>{folder.folder_source === "TEMPLATE" ? "Official folder" : "Project folder"} · {folder.assignments.length} assignment{folder.assignments.length === 1 ? "" : "s"}{folder.assignments.some(item => item.is_key_person) ? " · Key Person assigned" : ""}</small>
-                    </div>
-                    <div className="folder-progress">
-                      <strong>{folder.schedule ? `${folder.schedule.progress_percentage}%` : "—"}</strong>
-                      {folder.schedule && <div className="progress-track"><div className="progress-value" style={{ width: `${folder.schedule.progress_percentage}%` }} /></div>}
-                    </div>
-                  </div>
-                  {isCoordinator && (
-                    <>
-                      <FolderAssignmentManager token={token} projectId={projectId} folder={folder} members={members} onChanged={async () => { setFolders(await getProjectFolders(token, projectId)); }} />
-                      <FolderAssignmentHistory token={token} projectId={projectId} folderId={folder.id} />
-                    </>
-                  )}
-                </div>
-              ))}
+            {folders.length ? <div className="folder-table folder-tree">
+              {rootFolders.map(folder => renderFolder(folder))}
             </div> : <div className="panel-empty">No folders are available in this project.</div>}
           </section>
 
