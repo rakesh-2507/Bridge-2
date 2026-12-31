@@ -5,7 +5,8 @@ import type { User } from "../../../api";
 import { getProjectFolders, getProjectDocuments, getProjectMembers, addProjectMember, getMembershipRequests, decideMembershipRequest } from "../api/projectApi";
 import PageContext from "../../../shared/components/PageContext";
 import StatusPill from "../../../shared/components/StatusPill";
-import { FolderAssignmentManager, MembershipRequestReview } from "../components/ProjectManagementComponents";
+import FolderAssignmentManager from "../components/FolderAssignmentManager";
+import MembershipRequestReview from "../components/MembershipRequestReview";
 
 export default function ProjectViewPage({ token, projects, projectsLoading, user }: { token: string; projects: Project[]; projectsLoading: boolean; user: User }) {
   const { projectId = "" } = useParams();
