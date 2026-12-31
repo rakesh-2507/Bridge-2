@@ -114,3 +114,64 @@ export function decideMembershipRequest(
     }),
   });
 }
+
+
+export type ProjectTemplateOption = {
+  id: string;
+  name: string;
+  is_active: boolean;
+  versions: Array<{ id: string; version_number: number; status: string }>;
+};
+
+export type CoordinatorOption = {
+  id: string;
+  full_name: string;
+  email: string;
+  is_active: boolean;
+  system_roles: string[];
+};
+
+export function getProjectTemplates(token: string): Promise<ProjectTemplateOption[]> {
+  return fetch(`${apiBaseUrl()}${API_PREFIX}/templates`, {
+    headers: { Authorization: `Bearer ${token}` },
+  }).then(async response => {
+    if (!response.ok) throw new Error(await readError(response));
+    return response.json() as Promise<ProjectTemplateOption[]>;
+  });
+}
+
+export async function getEligibleCoordinators(token: string): Promise<CoordinatorOption[]> {
+  const response = await fetch(`${apiBaseUrl()}${API_PREFIX}/admin/users?is_active=true&page=1&page_size=100`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!response.ok) throw new Error(await readError(response));
+  const data = await response.json() as { items: CoordinatorOption[] };
+  return data.items.filter(user => user.is_active && user.system_roles.includes("COORDINATOR"));
+}
+
+export function createProject(
+  token: string,
+  payload: {
+    project_code: string;
+    name: string;
+    description: string | null;
+    template_version_id: string;
+    start_date: string;
+    coordinator_user_id: string;
+  },
+): Promise<Project> {
+  return projectRequest(token, "", "", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  }).catch(async error => {
+    // Project creation is collection-scoped rather than project-scoped.
+    const response = await fetch(`${apiBaseUrl()}${API_PREFIX}/projects`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    if (!response.ok) throw new Error(await readError(response));
+    return response.json() as Promise<Project>;
+  });
+}
