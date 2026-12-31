@@ -17,6 +17,33 @@ import {
 } from "../api/templatesApi";
 import "./TemplatesPage.css";
 
+function buildFolderTree(folders: TemplateFolder[]) {
+  const byParent = new Map<string | null, TemplateFolder[]>();
+  folders.forEach(folder => {
+    const parentId = folder.parent_folder_id && folders.some(item => item.id === folder.parent_folder_id) ? folder.parent_folder_id : null;
+    byParent.set(parentId, [...(byParent.get(parentId) ?? []), folder]);
+  });
+  byParent.forEach(items => items.sort((a, b) => a.sort_order - b.sort_order || a.name.localeCompare(b.name)));
+  const rows: Array<{ folder: TemplateFolder; depth: number; hasChildren: boolean }> = [];
+  const visited = new Set<string>();
+  const walk = (parentId: string | null, depth: number) => {
+    (byParent.get(parentId) ?? []).forEach(folder => {
+      if (visited.has(folder.id)) return;
+      visited.add(folder.id);
+      rows.push({ folder, depth, hasChildren: (byParent.get(folder.id) ?? []).length > 0 });
+      walk(folder.id, depth + 1);
+    });
+  };
+  walk(null, 0);
+  folders.forEach(folder => {
+    if (!visited.has(folder.id)) {
+      rows.push({ folder, depth: 0, hasChildren: (byParent.get(folder.id) ?? []).length > 0 });
+      walk(folder.id, 1);
+    }
+  });
+  return rows;
+}
+
 export default function TemplatesPage({ token, creationOnly = false }: { token: string; creationOnly?: boolean }) {
   const navigate = useNavigate();
   const [templates, setTemplates] = useState<ProjectTemplate[]>([]);
@@ -37,7 +64,6 @@ export default function TemplatesPage({ token, creationOnly = false }: { token: 
   const [workRoleName, setWorkRoleName] = useState("");
   const [workRoleDescription, setWorkRoleDescription] = useState("");
   const [requirementRoles, setRequirementRoles] = useState<Record<string, string>>({});
-  const [requirementRequired, setRequirementRequired] = useState<Record<string, boolean>>({});
 
   const selectedTemplate = templates.find(item => item.id === selectedTemplateId) ?? null;
 
@@ -170,16 +196,12 @@ export default function TemplatesPage({ token, creationOnly = false }: { token: 
     }, "Work role added to the draft template.");
   }
 
-  async function handleAddRequirement(folder: TemplateFolder) {
-    if (!selectedTemplate || !version) return;
-    const roleId = requirementRoles[folder.id];
-    if (!roleId) {
-      setError("Select a work role before adding a folder requirement.");
-      return;
-    }
+  async function handleSelectRole(folder: TemplateFolder, roleId: string) {
+    if (!selectedTemplate || !version || !roleId) return;
+    if (folder.required_roles.some(item => item.work_role_id === roleId)) return;
     await runAction(
-      () => addTemplateRoleRequirement(token, selectedTemplate.id, version.id, folder.id, roleId, requirementRequired[folder.id] ?? true),
-      `Role requirement added to ${folder.name}.`,
+      () => addTemplateRoleRequirement(token, selectedTemplate.id, version.id, folder.id, roleId, true),
+      `${version.work_roles.find(role => role.id === roleId)?.name ?? "Work role"} mapped to ${folder.name}.`,
     );
   }
 
@@ -213,23 +235,8 @@ export default function TemplatesPage({ token, creationOnly = false }: { token: 
     }
   }
 
-  const folderDepths = useMemo(() => {
-    if (!version) return new Map<string, number>();
-    const byId = new Map(version.folders.map(folder => [folder.id, folder]));
-    const result = new Map<string, number>();
-    for (const folder of version.folders) {
-      let depth = 0;
-      let parentId = folder.parent_folder_id;
-      const seen = new Set<string>([folder.id]);
-      while (parentId && byId.has(parentId) && !seen.has(parentId)) {
-        seen.add(parentId);
-        depth += 1;
-        parentId = byId.get(parentId)?.parent_folder_id ?? null;
-      }
-      result.set(folder.id, depth);
-    }
-    return result;
-  }, [version]);
+  const folderTree = useMemo(() => buildFolderTree(version?.folders ?? []), [version]);
+  const folderDepths = useMemo(() => new Map(folderTree.map(item => [item.folder.id, item.depth])), [folderTree]);
 
   return (
     <section className={"page templates-page" + (creationOnly ? " creation-only" : "")}>
@@ -255,15 +262,33 @@ export default function TemplatesPage({ token, creationOnly = false }: { token: 
             <input value={folderDescription} onChange={event => setFolderDescription(event.target.value)} placeholder="Description (optional)" maxLength={5000} />
             <button type="submit" disabled={busy}>Add folder</button>
           </form>}
-          <div className="templates-wizard-folder-list">{version?.folders.map(folder => <div key={folder.id} style={{ paddingLeft: (folderDepths.get(folder.id) ?? 0) * 18 }}>{(folderDepths.get(folder.id) ?? 0) ? "↳ " : "▰ "}{folder.name}{(folderDepths.get(folder.id) ?? 0) ? " · Subfolder" : " · Parent folder"}</div>)}</div>
+          <div className="templates-wizard-folder-tree">
+            {folderTree.map(({ folder, depth, hasChildren }) => <article key={folder.id} className={`templates-wizard-folder-node ${depth ? "is-child" : "is-parent"}`} style={{ "--folder-depth": depth } as React.CSSProperties}>
+              <span className="templates-wizard-folder-icon">{depth ? "↳" : "▰"}</span>
+              <div className="templates-wizard-folder-copy"><strong>{folder.name}</strong><small>{folder.description || (depth ? "Nested subfolder" : "Top-level parent folder")}</small></div>
+              <span className="templates-wizard-folder-type">{depth ? "Subfolder" : "Parent folder"}</span>
+              {hasChildren && <span className="templates-wizard-folder-children">Has subfolders</span>}
+            </article>)}
+          </div>
           <div className="templates-wizard-actions"><button type="button" className="templates-secondary-button" onClick={() => setWizardStep(1)}>Back</button><button type="button" className="primary-button" disabled={!version?.folders.length} onClick={() => setWizardStep(3)}>Continue to roles</button></div>
         </div>}
         {wizardStep === 3 && <div className="templates-wizard-content">
-          <div><h3>Step 3 · Define work roles and map them to folders</h3><p>Create the work roles, then assign one or more roles to each folder as required or optional.</p></div>
+          <div><h3>Step 3 · Define work roles and assign them to folders</h3><p>Create work roles, then select a role beside any folder. The role is saved to that folder immediately as required.</p></div>
           {version && <>
             <form className="templates-role-form" onSubmit={handleAddRole}><input required value={workRoleName} onChange={event => setWorkRoleName(event.target.value)} placeholder="Work role name" maxLength={120} /><input value={workRoleDescription} onChange={event => setWorkRoleDescription(event.target.value)} placeholder="Description (optional)" maxLength={5000} /><button type="submit" disabled={busy}>Add role</button></form>
             <div className="templates-wizard-role-list">{version.work_roles.map(role => <span key={role.id}>{role.name}</span>)}</div>
-            {version.work_roles.length > 0 && version.folders.map(folder => <div className="templates-wizard-map-row" key={folder.id}><strong>{folder.name}</strong><select value={requirementRoles[folder.id] ?? ""} onChange={event => setRequirementRoles(current => ({ ...current, [folder.id]: event.target.value }))}><option value="">Select work role</option>{version.work_roles.map(role => <option key={role.id} value={role.id}>{role.name}</option>)}</select><label><input type="checkbox" checked={requirementRequired[folder.id] ?? true} onChange={event => setRequirementRequired(current => ({ ...current, [folder.id]: event.target.checked }))} /> Required</label><button type="button" className="templates-small-button" disabled={busy || !requirementRoles[folder.id]} onClick={() => void handleAddRequirement(folder)}>Map role</button><small>{folder.required_roles.map(item => version.work_roles.find(role => role.id === item.work_role_id)?.name).filter(Boolean).join(", ") || "No roles mapped yet"}</small></div>)}
+            <div className="templates-wizard-mapping-tree">
+              {folderTree.map(({ folder, depth, hasChildren }) => <article key={folder.id} className={`templates-wizard-map-card ${depth ? "is-child" : "is-parent"}`} style={{ "--folder-depth": depth } as React.CSSProperties}>
+                <div className="templates-wizard-map-folder"><span>{depth ? "↳" : "▰"}</span><div><strong>{folder.name}</strong><small>{depth ? "Subfolder" : "Parent folder"}{hasChildren ? " · Contains subfolders" : ""}</small></div></div>
+                <div className="templates-wizard-map-controls">
+                  <select value="" disabled={busy || folder.required_roles.length >= version.work_roles.length} onChange={event => void handleSelectRole(folder, event.target.value)}>
+                    <option value="">{folder.required_roles.length >= version.work_roles.length ? "All roles mapped" : "Select role to map automatically"}</option>
+                    {version.work_roles.filter(role => !folder.required_roles.some(item => item.work_role_id === role.id)).map(role => <option key={role.id} value={role.id}>{role.name}</option>)}
+                  </select>
+                  <div className="templates-wizard-mapped-roles">{folder.required_roles.length ? folder.required_roles.map(item => <span key={item.work_role_id}>{version.work_roles.find(role => role.id === item.work_role_id)?.name ?? "Work role"} <small>Required</small></span>) : <em>No roles mapped yet</em>}</div>
+                </div>
+              </article>)}
+            </div>
           </>}
           <div className="templates-wizard-actions"><button type="button" className="templates-secondary-button" onClick={() => setWizardStep(2)}>Back</button><button type="button" className="primary-button" disabled={busy || !version?.work_roles.length} onClick={() => void handleFinishTemplate()}>Finish and create template</button></div>
         </div>}
