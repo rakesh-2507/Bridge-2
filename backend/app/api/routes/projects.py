@@ -584,7 +584,6 @@ def list_projects(
                     .join(SystemRole, SystemRole.id == UserSystemRole.role_id)
                     .where(
                         ProjectMember.user_id == user.id,
-                        ProjectMember.status == "ACTIVE",
                         SystemRole.code == "PROJECT_MEMBER",
                     )
                 )
@@ -619,7 +618,6 @@ def get_project(
         select(ProjectMember.id).where(
             ProjectMember.project_id == project.id,
             ProjectMember.user_id == user.id,
-            ProjectMember.status == "ACTIVE",
         )
     ) is not None
     if not coordinator_access and not member_access:
@@ -882,6 +880,36 @@ def list_project_membership_requests(
         _member_request_response(request, member)
         for request, member in db.execute(statement).all()
     ]
+
+
+@router.get(
+    "/{project_id}/members/me",
+    response_model=ProjectMemberResponse,
+)
+def get_my_project_membership(
+    project_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> ProjectMemberResponse:
+    """Return the current user's latest membership cycle, including inactive history."""
+    if not _has_role(db, user.id, "PROJECT_MEMBER"):
+        raise HTTPException(status_code=404, detail="Project membership not found")
+    member = db.scalar(
+        select(ProjectMember)
+        .where(
+            ProjectMember.project_id == project_id,
+            ProjectMember.user_id == user.id,
+        )
+        .order_by(
+            ProjectMember.joined_at.desc(),
+            ProjectMember.created_at.desc(),
+            ProjectMember.id.desc(),
+        )
+        .limit(1)
+    )
+    if member is None:
+        raise HTTPException(status_code=404, detail="Project membership not found")
+    return _member_response(member, db)
 
 
 @router.get(
