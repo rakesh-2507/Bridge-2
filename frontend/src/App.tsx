@@ -94,6 +94,8 @@ function OverviewPage({ user, summary, loading, error, onRetry }: { user: User; 
   const onHold = summary?.project_status_counts.ON_HOLD ?? 0;
   const completed = summary?.project_status_counts.COMPLETED ?? 0;
   const pending = (summary?.counts.pending_membership_requests ?? 0) + (summary?.counts.pending_delay_requests ?? 0);
+  const pendingMembershipRequests = summary?.pending_membership_requests ?? [];
+  const pendingDelayRequests = summary?.pending_delay_requests ?? [];
   return (
     <section className="page">
       <PageContext title="Overview" />
@@ -122,9 +124,9 @@ function OverviewPage({ user, summary, loading, error, onRetry }: { user: User; 
             {visibleOverdue.length || visibleUpcoming.length ? <div className="dashboard-work-list">{[...visibleOverdue.slice(0, 4).map(item => ({ ...item, urgency: "OVERDUE" })), ...visibleUpcoming.slice(0, 4).map(item => ({ ...item, urgency: "DUE SOON" }))].map(item => <div className="attention-item" key={item.folder_id}><span className={item.urgency === "OVERDUE" ? "attention-dot overdue" : "attention-dot"} /><div><strong>{item.folder_name}</strong><small>{item.project_name} · {item.urgency}</small></div><time>{new Date(`${item.planned_end_date}T00:00:00`).toLocaleDateString()}</time></div>)}</div> : <div className="panel-empty">No overdue or upcoming deadlines in this project filter.</div>}
           </section>
         </div>
-        {(summary?.pending_membership_requests.length || summary?.pending_delay_requests.length) ? <section className="dashboard-panel approvals-panel"><div className="dashboard-panel-heading"><div><h2>Pending approvals</h2><p>Requests awaiting your Coordinator review</p></div><span className="approval-count">{pending}</span></div>
-          {summary.pending_membership_requests.filter(item => projectFilter === "ALL" || item.project_id === projectFilter).map(item => <div className="approval-row" key={item.id}><strong>{item.request_type} request</strong><span>{item.project_name}</span><small>{item.reason}</small></div>)}
-          {summary.pending_delay_requests.filter(item => projectFilter === "ALL" || item.project_id === projectFilter).map(item => <div className="approval-row" key={item.id}><strong>Delay request · {item.folder_name}</strong><span>{item.project_name}</span><small>{item.explanation}</small></div>)}
+        {(pendingMembershipRequests.length || pendingDelayRequests.length) ? <section className="dashboard-panel approvals-panel"><div className="dashboard-panel-heading"><div><h2>Pending approvals</h2><p>Requests awaiting your Coordinator review</p></div><span className="approval-count">{pending}</span></div>
+          {pendingMembershipRequests.filter(item => projectFilter === "ALL" || item.project_id === projectFilter).map(item => <div className="approval-row" key={item.id}><strong>{item.request_type} request</strong><span>{item.project_name}</span><small>{item.reason}</small></div>)}
+          {pendingDelayRequests.filter(item => projectFilter === "ALL" || item.project_id === projectFilter).map(item => <div className="approval-row" key={item.id}><strong>Delay request · {item.folder_name}</strong><span>{item.project_name}</span><small>{item.explanation}</small></div>)}
         </section> : null}
       </>}
     </section>
