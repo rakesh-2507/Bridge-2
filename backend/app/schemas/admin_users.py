@@ -10,7 +10,7 @@ class AdminUserCreate(BaseModel):
     full_name: str = Field(min_length=1, max_length=160)
     email: str = Field(min_length=3, max_length=255)
     password: str = Field(min_length=12, max_length=256)
-    system_roles: list[str] = Field(default_factory=lambda: ["PROJECT_MEMBER"], min_length=1)
+    system_roles: list[str] = Field(default_factory=list)
 
     @field_validator("full_name")
     @classmethod
