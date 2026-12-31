@@ -62,16 +62,6 @@ export default function TemplatesPage({ token }: { token: string }) {
     setSelectedVersionId(nextVersion?.id ?? "");
   }, [selectedTemplateId, token]);
 
-  const loadVersion = useCallback(async () => {
-    if (!selectedTemplateId || !selectedVersionId) {
-      setVersion(null);
-      return;
-    }
-    const detail = await getTemplateVersion(token, selectedTemplateId, selectedVersionId);
-    setVersion(detail);
-    setDurations(Object.fromEntries(detail.folders.map(folder => [folder.id, String(folder.schedule?.duration_days ?? "")])));
-  }, [selectedTemplateId, selectedVersionId, token]);
-
   useEffect(() => {
     let active = true;
     setLoading(true);
