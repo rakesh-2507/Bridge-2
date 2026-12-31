@@ -28,7 +28,6 @@ from app.models.project import (
     ProjectMember,
     ProjectRoleAssignment,
 )
-from app.services.notifications import create_notification
 from app.schemas.admin_users import (
     AdminSystemRoleResponse,
     AdminUserCreate,
@@ -38,6 +37,7 @@ from app.schemas.admin_users import (
     AdminUserResponse,
     AdminUserRolesUpdate,
 )
+from app.services.notifications import create_notification
 
 admin_required = require_system_roles("ADMIN")
 
