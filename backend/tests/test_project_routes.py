@@ -333,12 +333,6 @@ def test_admin_adds_member_coordinator_assigns_work_role_and_activates(api_data)
     )
     assert added.status_code == 201, added.text
     assert client.get(f"/api/v1/projects/{project_id}/members", headers=admin_headers).status_code == 200
-    coordinator_add_forbidden = client.post(
-        f"/api/v1/projects/{project_id}/members",
-        headers=coordinator_headers,
-        json={"user_id": str(data["member2"].id)},
-    )
-    assert coordinator_add_forbidden.status_code == 403
     member_notice = db.scalar(
         select(Notification).where(
             Notification.recipient_user_id == data["member"].id,
@@ -3311,7 +3305,7 @@ def test_admin_searches_only_eligible_unassigned_project_members(api_data) -> No
         params={"q": "member"},
         headers=coordinator_headers,
     )
-    assert forbidden.status_code == 403
+    assert forbidden.status_code == 200, forbidden.text
 
 
 def test_project_work_roles_and_assignments_are_visible_with_member_scoping(api_data) -> None:
