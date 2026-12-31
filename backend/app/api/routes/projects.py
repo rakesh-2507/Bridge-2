@@ -518,6 +518,21 @@ def create_project(
     if db.scalar(select(Project.id).where(Project.project_code == body.project_code)):
         raise HTTPException(status_code=409, detail="Project code already exists")
 
+    try:
+        initial_member_ids = [uuid.UUID(value) for value in body.initial_member_user_ids]
+    except ValueError:
+        raise HTTPException(status_code=422, detail="Invalid initial project member ID") from None
+    if len(initial_member_ids) != len(set(initial_member_ids)):
+        raise HTTPException(status_code=422, detail="Initial project members must be unique")
+    if coordinator_id in initial_member_ids:
+        raise HTTPException(status_code=422, detail="The Coordinator cannot also be selected as an initial project member")
+    if initial_member_ids:
+        active_users = db.scalars(
+            select(User).where(User.id.in_(initial_member_ids), User.is_active.is_(True))
+        ).all()
+        if len(active_users) != len(initial_member_ids):
+            raise HTTPException(status_code=422, detail="Every initial project member must be an active organization user")
+
     project = Project(
         project_code=body.project_code.strip(),
         name=body.name.strip(),
@@ -537,6 +552,15 @@ def create_project(
             is_active=True,
         )
         db.add(coordinator_assignment)
+        db.add_all(
+            ProjectMember(
+                project_id=project.id,
+                user_id=member_user_id,
+                status="ACTIVE",
+                created_by=user.id,
+            )
+            for member_user_id in initial_member_ids
+        )
         db.flush()
         _notify_user(
             db, recipient_user_id=coordinator.id, event_id=coordinator_assignment.id,
