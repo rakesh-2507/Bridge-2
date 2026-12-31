@@ -7,7 +7,7 @@ import uuid
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models.identity import SystemRole, User, UserSystemRole
+from app.models.identity import User
 from app.models.project import (
     FolderAssignment,
     FolderSchedule,
@@ -27,18 +27,15 @@ from app.services.scheduling import calculate_fs_schedule
 
 
 def _active_project_member_ids(db: Session, project_id: uuid.UUID) -> set[uuid.UUID]:
-    """Return active memberships whose users are active Project Members."""
+    """Return active memberships whose users are active organization users."""
     return set(
         db.scalars(
             select(ProjectMember.id)
             .join(User, User.id == ProjectMember.user_id)
-            .join(UserSystemRole, UserSystemRole.user_id == User.id)
-            .join(SystemRole, SystemRole.id == UserSystemRole.role_id)
             .where(
                 ProjectMember.project_id == project_id,
                 ProjectMember.status == "ACTIVE",
                 User.is_active.is_(True),
-                SystemRole.code == "PROJECT_MEMBER",
             )
         ).all()
     )
@@ -253,18 +250,15 @@ def validate_project_activation(db: Session, project_id: uuid.UUID) -> list[str]
     coordinator = db.scalar(
         select(ProjectCoordinatorAssignment)
         .join(User, User.id == ProjectCoordinatorAssignment.coordinator_user_id)
-        .join(UserSystemRole, UserSystemRole.user_id == User.id)
-        .join(SystemRole, SystemRole.id == UserSystemRole.role_id)
         .where(
             ProjectCoordinatorAssignment.project_id == project.id,
             ProjectCoordinatorAssignment.is_active.is_(True),
             User.is_active.is_(True),
-            SystemRole.code == "COORDINATOR",
         )
         .limit(1)
     )
     if coordinator is None:
-        issues.append("Project must have one active Coordinator with the COORDINATOR system role")
+        issues.append("Project must have one active assigned Coordinator")
 
     folders = db.scalars(
         select(ProjectFolder).where(
