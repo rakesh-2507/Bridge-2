@@ -63,9 +63,9 @@ export type MembershipRequest = {
   project_id: string;
   project_member_id: string;
   user_id: string;
-  request_type: string;
+  request_type: "LEAVE" | "REJOIN" | string;
   reason: string;
-  status: string;
+  status: "PENDING" | "APPROVED" | "REJECTED" | "WITHDRAWN" | string;
   reviewed_by: string | null;
   review_note: string | null;
   created_at: string;
