@@ -66,7 +66,7 @@ export function getSystemRoles(token: string): Promise<SystemRole[]> {
 
 export function createAdminUser(
   token: string,
-  payload: { full_name: string; email: string; password: string; system_roles: string[] },
+  payload: { full_name: string; email: string; password: string },
 ): Promise<AdminUser> {
   return adminRequest(token, "/users", {
     method: "POST",
