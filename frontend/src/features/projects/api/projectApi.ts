@@ -32,6 +32,14 @@ export async function getProjects(token: string): Promise<Project[]> {
   return response.json() as Promise<Project[]>;
 }
 
+export async function deleteDraftProject(token: string, projectId: string): Promise<void> {
+  const response = await fetch(`${apiBaseUrl()}${API_PREFIX}/projects/${projectId}`, {
+    method: "DELETE",
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!response.ok) throw new Error(await readError(response));
+}
+
 export function getProjectFolders(token: string, projectId: string): Promise<ProjectFolder[]> {
   return projectRequest(token, projectId, "/folders");
 }
