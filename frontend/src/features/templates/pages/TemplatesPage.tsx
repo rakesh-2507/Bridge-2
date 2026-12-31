@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { useNavigate } from "react-router-dom";
 import PageContext from "../../../shared/components/PageContext";
 import {
   addTemplateRoleRequirement,
@@ -18,6 +19,7 @@ import {
 import "./TemplatesPage.css";
 
 export default function TemplatesPage({ token }: { token: string }) {
+  const navigate = useNavigate();
   const [templates, setTemplates] = useState<ProjectTemplate[]>([]);
   const [selectedTemplateId, setSelectedTemplateId] = useState("");
   const [selectedVersionId, setSelectedVersionId] = useState("");
@@ -28,6 +30,7 @@ export default function TemplatesPage({ token }: { token: string }) {
   const [notice, setNotice] = useState("");
   const [showCreate, setShowCreate] = useState(false);
   const [wizardStep, setWizardStep] = useState<1 | 2 | 3>(1);
+  const [createdTemplateReady, setCreatedTemplateReady] = useState(false);
   const [templateName, setTemplateName] = useState("");
   const [templateDescription, setTemplateDescription] = useState("");
   const [folderName, setFolderName] = useState("");
@@ -222,7 +225,8 @@ export default function TemplatesPage({ token }: { token: string }) {
       setVersion(detail);
       setShowCreate(false);
       setWizardStep(1);
-      setNotice("Template created successfully and is ready for project setup.");
+      setCreatedTemplateReady(true);
+      setNotice("Template created successfully.");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not finish template creation");
     } finally {
@@ -253,10 +257,10 @@ export default function TemplatesPage({ token }: { token: string }) {
       <PageContext title="Templates" />
       <div className="page-heading">
         <div><div className="eyebrow">PROJECT BLUEPRINTS</div><h1>Templates</h1><p className="muted">Define reusable folder structures and work roles before creating projects.</p></div>
-        <button className="primary-button templates-create-trigger" type="button" onClick={() => setShowCreate(value => !value)}>{showCreate ? "Close form" : "＋ New template"}</button>
+        <button className="primary-button templates-create-trigger" type="button" onClick={() => { setCreatedTemplateReady(false); setShowCreate(value => !value); }}>{showCreate ? "Close form" : "＋ New template"}</button>
       </div>
       {error && <div className="error-banner">{error} <button className="text-button" type="button" onClick={() => void refreshVersion()}>Retry</button></div>}
-      {notice && <div className="templates-notice">{notice}</div>}
+      {notice && <div className="templates-notice">{notice}{createdTemplateReady && <button type="button" className="primary-button" onClick={() => navigate("/projects/create")}>Continue to project setup</button>}</div>}
       {showCreate && <section className="dashboard-panel templates-create-form templates-wizard">
         <div className="templates-wizard-progress">
           {[["1", "Template details"], ["2", "Folders"], ["3", "Work roles"]].map(([number, label], index) => <div key={number} className={wizardStep === index + 1 ? "templates-wizard-step active" : wizardStep > index + 1 ? "templates-wizard-step complete" : "templates-wizard-step"}><span>{number}</span><strong>{label}</strong></div>)}
