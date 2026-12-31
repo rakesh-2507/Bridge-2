@@ -1,5 +1,7 @@
-import pytest
 from collections.abc import Generator
+from datetime import UTC, datetime
+
+import pytest
 
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, select
@@ -109,8 +111,6 @@ def test_development_seed_replaces_only_its_own_sample_records(
     )
     assert sample is not None
     sample.is_read = True
-    from datetime import UTC, datetime
-
     sample.read_at = datetime.now(UTC)
     test_db.commit()
 
