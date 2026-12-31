@@ -20,6 +20,7 @@ from app.models.project import (
     FolderAssignment,
     FolderProgressAudit,
     FolderSchedule,
+    Project,
     ProjectFolder,
     ProjectMember,
     ProjectRoleAssignment,
