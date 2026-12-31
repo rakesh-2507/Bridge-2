@@ -16,6 +16,7 @@ from app.db.dependencies import get_db
 from app.main import app
 from app.models.identity import SystemRole, User, UserSystemRole
 from app.models.notifications import Notification
+from app.services.notifications import purge_expired_notifications
 from app.models.project import (
     FolderAssignment,
     FolderProgressAudit,
@@ -2482,3 +2483,33 @@ def test_notification_centre_is_recipient_scoped_and_tracks_read_state(api_data)
     assert client.get("/api/v1/notifications/unread-count", headers=headers).json() == {
         "unread_count": 0
     }
+
+
+def test_notification_retention_purges_only_expired_rows_in_batches(api_data) -> None:
+    _client, db, data = api_data
+    now = datetime.now(UTC)
+    expired = Notification(
+        recipient_user_id=data["member"].id,
+        event_type="PROJECT_ON_HOLD",
+        title="Old notification",
+        message="This notification has expired.",
+        deduplication_key="retention:expired",
+        created_at=now - timedelta(days=366),
+    )
+    recent = Notification(
+        recipient_user_id=data["member"].id,
+        event_type="PROJECT_RESUMED",
+        title="Recent notification",
+        message="This notification must remain.",
+        deduplication_key="retention:recent",
+        created_at=now - timedelta(days=30),
+    )
+    db.add_all([expired, recent])
+    db.commit()
+
+    deleted = purge_expired_notifications(db, now=now, batch_size=1)
+    db.commit()
+
+    assert deleted == 1
+    assert db.get(Notification, expired.id) is None
+    assert db.get(Notification, recent.id) is not None
