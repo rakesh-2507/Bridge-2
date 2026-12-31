@@ -2617,3 +2617,107 @@ def test_notification_maintenance_command_returns_success(monkeypatch) -> None:
     )
 
     assert command.main() == 0
+
+
+def test_project_reopen_supports_reset_and_preserve_progress(api_data) -> None:
+    client, db, data = api_data
+    from app.core.security import hash_password
+    from app.models.project import FolderProgressAudit, ProjectLifecycleAudit
+
+    for key in ("admin", "coordinator", "member"):
+        data[key].password_hash = hash_password("Api-Test-Password-42")
+    db.commit()
+    admin_token = client.post(
+        "/api/v1/auth/login",
+        json={"email": data["admin"].email, "password": "Api-Test-Password-42"},
+    ).json()["access_token"]
+    coordinator_token = client.post(
+        "/api/v1/auth/login",
+        json={"email": data["coordinator"].email, "password": "Api-Test-Password-42"},
+    ).json()["access_token"]
+    admin_headers = {"Authorization": f"Bearer {admin_token}"}
+    coordinator_headers = {"Authorization": f"Bearer {coordinator_token}"}
+    created = client.post(
+        "/api/v1/projects",
+        headers=admin_headers,
+        json={
+            "project_code": "REOPEN-001",
+            "name": "Reopen Project",
+            "template_version_id": str(data["template_version"].id),
+            "start_date": "2027-01-01",
+            "coordinator_user_id": str(data["coordinator"].id),
+        },
+    )
+    assert created.status_code == 201, created.text
+    project_id = uuid.UUID(created.json()["id"])
+    cancelled = client.post(
+        f"/api/v1/projects/{project_id}/cancel",
+        headers=coordinator_headers,
+        json={"reason": "Project scope paused"},
+    )
+    assert cancelled.status_code == 200, cancelled.text
+
+    schedule = db.scalar(select(FolderSchedule).where(FolderSchedule.project_id == project_id))
+    assert schedule is not None
+    folder_id = schedule.project_folder_id
+    schedule.progress_percentage = 65
+    schedule.progress_note = "Completed initial work"
+    db.commit()
+    start = schedule.planned_start_date.isoformat()
+    end = schedule.planned_end_date.isoformat()
+
+    preserved = client.post(
+        f"/api/v1/projects/{project_id}/reopen",
+        headers=coordinator_headers,
+        json={"reason": "Resume remaining project work", "folders": [{
+            "project_folder_id": str(folder_id),
+            "planned_start_date": start,
+            "planned_end_date": end,
+            "progress_action": "PRESERVE",
+        }]},
+    )
+    assert preserved.status_code == 200, preserved.text
+    db.refresh(schedule)
+    assert schedule.progress_percentage == 65
+    assert schedule.progress_note == "Completed initial work"
+
+    recancelled = client.post(
+        f"/api/v1/projects/{project_id}/cancel",
+        headers=coordinator_headers,
+        json={"reason": "Pause project again"},
+    )
+    assert recancelled.status_code == 200, recancelled.text
+    reset = client.post(
+        f"/api/v1/projects/{project_id}/reopen",
+        headers=coordinator_headers,
+        json={"reason": "Restart this folder from zero", "folders": [{
+            "project_folder_id": str(folder_id),
+            "planned_start_date": start,
+            "planned_end_date": end,
+            "progress_action": "RESET",
+        }]},
+    )
+    assert reset.status_code == 200, reset.text
+    db.refresh(schedule)
+    assert schedule.progress_percentage == 0
+    assert schedule.progress_note is None
+    progress_audit = db.scalar(select(FolderProgressAudit).where(
+        FolderProgressAudit.project_folder_id == folder_id,
+        FolderProgressAudit.to_percentage == 0,
+    ))
+    assert progress_audit is not None
+    assert "reopening" in progress_audit.note.lower()
+    lifecycle = db.scalars(select(ProjectLifecycleAudit).where(
+        ProjectLifecycleAudit.project_id == project_id
+    )).all()
+    assert [(item.from_status, item.to_status) for item in lifecycle][-3:] == [
+        ("CANCELLED", "ACTIVE"),
+        ("ACTIVE", "CANCELLED"),
+        ("CANCELLED", "ACTIVE"),
+    ]
+    notice = db.scalar(select(Notification).where(
+        Notification.project_id == project_id,
+        Notification.event_type == "PROJECT_REOPENED",
+    ))
+    assert notice is not None
+
