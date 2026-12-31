@@ -2277,3 +2277,100 @@ def test_non_admin_cannot_create_or_read_draft_template(api_data) -> None:
         json={"name": "Forbidden Template"},
     )
     assert denied.status_code == 403
+
+
+
+def test_template_draft_structure_can_be_built_and_published(api_data) -> None:
+    client, db, data = api_data
+    from app.core.security import hash_password
+
+    data["admin"].password_hash = hash_password("Api-Test-Password-42")
+    db.commit()
+    login = client.post(
+        "/api/v1/auth/login",
+        json={"email": data["admin"].email, "password": "Api-Test-Password-42"},
+    )
+    assert login.status_code == 200, login.text
+    headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+
+    created = client.post(
+        "/api/v1/templates", headers=headers,
+        json={"name": "Editable Template", "description": "Built through the API"},
+    )
+    assert created.status_code == 201, created.text
+    template_id = created.json()["id"]
+    version_id = created.json()["versions"][0]["id"]
+
+    first = client.post(
+        f"/api/v1/templates/{template_id}/versions/{version_id}/folders",
+        headers=headers, json={"name": "Planning", "sort_order": 1},
+    )
+    assert first.status_code == 201, first.text
+    first_id = first.json()["id"]
+    second = client.post(
+        f"/api/v1/templates/{template_id}/versions/{version_id}/folders",
+        headers=headers,
+        json={"name": "Execution", "parent_folder_id": first_id, "sort_order": 2},
+    )
+    assert second.status_code == 201, second.text
+    second_id = second.json()["id"]
+
+    role = client.post(
+        f"/api/v1/templates/{template_id}/versions/{version_id}/work-roles",
+        headers=headers, json={"name": "Project Engineer"},
+    )
+    assert role.status_code == 201, role.text
+    role_id = role.json()["id"]
+
+    for folder_id, duration in ((first_id, 3), (second_id, 7)):
+        schedule = client.put(
+            f"/api/v1/templates/{template_id}/versions/{version_id}/folders/{folder_id}/schedule",
+            headers=headers, json={"duration_days": duration},
+        )
+        assert schedule.status_code == 200, schedule.text
+
+    requirement = client.post(
+        f"/api/v1/templates/{template_id}/versions/{version_id}/folders/{second_id}/role-requirements",
+        headers=headers,
+        json={"template_work_role_id": role_id, "is_required": True},
+    )
+    assert requirement.status_code == 201, requirement.text
+
+    dependency = client.post(
+        f"/api/v1/templates/{template_id}/versions/{version_id}/dependencies",
+        headers=headers,
+        json={
+            "predecessor_folder_id": first_id,
+            "successor_folder_id": second_id,
+            "dependency_type": "FS",
+            "lag_days": 1,
+        },
+    )
+    assert dependency.status_code == 201, dependency.text
+
+    cycle = client.post(
+        f"/api/v1/templates/{template_id}/versions/{version_id}/dependencies",
+        headers=headers,
+        json={"predecessor_folder_id": second_id, "successor_folder_id": first_id},
+    )
+    assert cycle.status_code == 409
+
+    published = client.post(
+        f"/api/v1/templates/{template_id}/versions/{version_id}/publish",
+        headers=headers,
+    )
+    assert published.status_code == 200, published.text
+    assert published.json()["status"] == "PUBLISHED"
+
+    immutable = client.patch(
+        f"/api/v1/templates/{template_id}/versions/{version_id}/folders/{first_id}",
+        headers=headers, json={"name": "Changed", "sort_order": 1},
+    )
+    assert immutable.status_code == 409
+
+    detail = client.get(
+        f"/api/v1/templates/{template_id}/versions/{version_id}", headers=headers
+    )
+    assert detail.status_code == 200, detail.text
+    assert len(detail.json()["folders"]) == 2
+    assert detail.json()["dependencies"][0]["dependency_type"] == "FS"
