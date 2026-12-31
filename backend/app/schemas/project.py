@@ -13,6 +13,7 @@ class ProjectCreate(BaseModel):
     template_version_id: str
     start_date: date
     coordinator_user_id: str
+    initial_member_user_ids: list[str] = Field(default_factory=list, max_length=500)
 
     @field_validator("project_code", "name")
     @classmethod
