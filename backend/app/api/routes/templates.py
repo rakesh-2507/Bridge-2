@@ -12,7 +12,8 @@ from app.api.routes.auth import get_current_user
 from app.db.dependencies import get_db
 from app.models.identity import SystemRole, User, UserSystemRole
 from app.models.project import (
-    Project,\n    ProjectTemplate,
+    Project,
+    ProjectTemplate,
     TemplateFolder,
     TemplateFolderDependency,
     TemplateFolderRoleRequirement,
