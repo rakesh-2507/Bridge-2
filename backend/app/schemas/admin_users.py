@@ -3,15 +3,15 @@
 import re
 from datetime import datetime
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class AdminUserCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     full_name: str = Field(min_length=1, max_length=160)
     email: str = Field(min_length=3, max_length=255)
     password: str = Field(min_length=12, max_length=256)
-    system_roles: list[str] = Field(default_factory=list)
-
     @field_validator("full_name")
     @classmethod
     def normalize_name(cls, value: str) -> str:
@@ -34,16 +34,6 @@ class AdminUserCreate(BaseModel):
         if not value.strip():
             raise ValueError("Password cannot contain only whitespace")
         return value
-
-    @field_validator("system_roles")
-    @classmethod
-    def normalize_roles(cls, values: list[str]) -> list[str]:
-        normalized = [value.strip().upper() for value in values]
-        if any(not value for value in normalized):
-            raise ValueError("System role codes cannot be blank")
-        if len(set(normalized)) != len(normalized):
-            raise ValueError("System role codes must be unique")
-        return normalized
 
 
 class AdminUserRolesUpdate(BaseModel):
