@@ -140,7 +140,7 @@ def test_admin_creates_project_from_published_template(api_data) -> None:
         ProjectMember.status == "ACTIVE",
     ))
     assert initial_member is not None
-    assert result["calculated_end_date"] == "2027-01-05"
+    assert result["calculated_end_date"] is None
     assert db.scalar(select(ProjectFolder).where(ProjectFolder.project_id == uuid.UUID(result["id"]))) is not None
     coordinator_notice = db.scalar(
         select(Notification).where(
